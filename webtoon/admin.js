@@ -103,7 +103,7 @@
         title.textContent = eventLabel(event.eventType);
         const meta = document.createElement("span");
         const member = users.find((user) => user.userId === event.userId);
-        meta.textContent = `${member?.email || event.userId || "비회원"} · ${formatDate(event.createdAt)} · ${event.userAgent || "unknown"} · ${event.ipFingerprint || "식별값 없음"}`;
+        meta.textContent = `${member?.email || event.userId || "계정 미확인"} · ${formatDate(event.createdAt)} · ${event.userAgent || "unknown"} · ${event.ipFingerprint || "식별값 없음"}`;
         item.append(title, meta);
         eventsRoot.append(item);
       });
@@ -238,6 +238,7 @@
       google_account_created: "Google 회원 가입",
       google_login: "Google 로그인",
       auth_failed: "인증 실패",
+      database_password_expired: "서버 DB 비밀번호 만료",
       banned_access: "제명 계정 접근",
       blocked_creation_attempt: "비공개 제작 접근 차단",
       rate_limited: "요청 제한",

@@ -321,6 +321,8 @@
   function readableError(error) {
     return ({
       google_login_required: "Google 로그인이 필요합니다.",
+      account_lookup_unavailable: "로그인은 확인됐지만 서버에서 계정 정보를 읽지 못했습니다. 잠시 후 다시 조회해주세요.",
+      auth_service_unavailable: "로그인 확인 서비스에 연결할 수 없습니다. 잠시 후 다시 시도해주세요.",
       account_banned: "이용이 제한된 계정입니다.",
       storyheaven_nickname_required: "공개 활동 이름을 먼저 확정해주세요.",
       story_validation_failed: "표시된 원고 항목을 확인해주세요.",

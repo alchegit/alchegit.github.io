@@ -855,11 +855,16 @@ app.post("/api/storyheaven/operator/rounds/:id/finalize", requireUser, requireAd
 
 app.get("/api/storyheaven/operator/serial-engine/schedules", requireUser, requireAdminAccount, adminRateLimiter, async (_req, res, next) => {
   try {
-    const [schedules, queue] = await Promise.all([
+    const [schedules, queue, databasePasswordDays] = await Promise.all([
       storyHeavenSerialService.listSchedules(),
-      storyHeavenSerialService.getQueueState()
+      storyHeavenSerialService.getQueueState(),
+      withConnection(async (connection) => {
+        const result = await connection.execute("select floor(expiry_date - sysdate) as days_left from user_users");
+        return result.rows[0]?.DAYS_LEFT ?? null;
+      }).catch(() => null)
     ]);
-    res.json({
+    res.set("Cache-Control", "no-store").json({
+      databasePasswordDays,
       enabled: config.storyHeavenSerialEngineEnabled,
       emergencyPaused: storyHeavenSerialEmergencyPaused,
       pollSeconds: Math.max(1, Math.round(config.storyHeavenSerialPollMs / 1_000)),
@@ -1512,6 +1517,7 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
 }
 
 async function requireUser(req, res, next) {
+  let user;
   try {
     const token = bearerToken(req);
     if (!token) {
@@ -1519,7 +1525,7 @@ async function requireUser(req, res, next) {
       return;
     }
 
-    const user = await verifySupabaseGoogleUser(token);
+    user = await verifySupabaseGoogleUser(token);
     const status = await existingAccountStatus(user.id);
     if (status === "banned") {
       await recordSecurityEvent({
@@ -1535,6 +1541,11 @@ async function requireUser(req, res, next) {
     req.user = user;
     next();
   } catch (error) {
+    if (user || ![401, 403].includes(error.status)) {
+      const code = user ? "account_lookup_unavailable" : "auth_service_unavailable";
+      console.error("[account]", code, error.code || error.name);
+      return res.status(503).json({ error: code });
+    }
     await recordSecurityEvent({
       req,
       eventType: "auth_failed",
@@ -6018,7 +6029,8 @@ async function listSecurityEvents(limit) {
     return result.rows.map((row) => ({
       id: row.ID,
       userId: row.USER_ID,
-      eventType: row.EVENT_TYPE,
+      eventType: row.EVENT_TYPE === "auth_failed" && /^ORA-28001\b/u.test(parseJson(row.DETAILS_JSON, {}).code)
+        ? "database_password_expired" : row.EVENT_TYPE,
       severity: row.SEVERITY,
       ipFingerprint: shortHash(row.IP_HASH),
       userAgent: row.USER_AGENT_CATEGORY || "unknown",
@@ -7206,7 +7218,8 @@ async function verifySupabaseGoogleUser(token) {
     signal: AbortSignal.timeout(8000)
   });
   if (!response.ok) {
-    throw httpError("invalid_auth_token", 401);
+    if ([401, 403].includes(response.status)) throw httpError("invalid_auth_token", 401);
+    throw httpError("auth_service_unavailable", 503);
   }
 
   const source = await response.json();

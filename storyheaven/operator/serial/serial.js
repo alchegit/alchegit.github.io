@@ -153,6 +153,7 @@
   }
 
   function bind() {
+    document.querySelector("[data-access-retry]").addEventListener("click", () => onAuth(StoryHeavenCommon.state));
     selectors.scheduleForm.addEventListener("submit", saveSchedule);
     selectors.scheduleForm.addEventListener("input", queueDraftSave);
     selectors.scheduleForm.addEventListener("change", queueDraftSave);
@@ -198,23 +199,47 @@
     }
   }
 
+  let accessRequest = 0;
   async function onAuth(auth) {
+    const request = ++accessRequest;
+    snapshotRequest += 1;
+    stopQueueRefresh();
+    document.querySelector("[data-db-warning]").hidden = true;
     if (!auth.session) return showAccess();
+    const retry = document.querySelector("[data-access-retry]");
+    retry.disabled = true;
+    selectors.engineState.textContent = "운영 정보 확인 중";
     try {
       await refreshSchedules();
+      if (request !== accessRequest) return;
       selectors.gate.hidden = true;
       selectors.dashboard.hidden = false;
       scheduleQueueRefresh();
     } catch (error) {
-      showAccess();
-      StoryHeavenCommon.toast(StoryHeavenCommon.readableError(error));
+      if (request === accessRequest) showAccess(error);
+    } finally {
+      if (request === accessRequest) retry.disabled = false;
     }
   }
 
-  function showAccess() {
+  function showAccess(error) {
     selectors.gate.hidden = false;
     selectors.dashboard.hidden = true;
-    selectors.engineState.textContent = "관리자 확인 필요";
+    const login = !error || error.status === 401;
+    const denied = error?.status === 403;
+    const title = login ? "관리자 로그인 필요" : denied ? "접근 권한 없음" : "운영 정보 조회 실패";
+    selectors.engineState.textContent = title;
+    selectors.gate.querySelector("h2").textContent = title;
+    selectors.gate.querySelector("p").textContent = login
+      ? "관리자 Google 계정으로 로그인해주세요."
+      : denied && error.message === "admin_account_required"
+        ? "현재 계정에는 운영 권한이 없습니다. 로그아웃 후 관리자 계정으로 로그인해주세요."
+        : error.status >= 500 && !["account_lookup_unavailable", "auth_service_unavailable"].includes(error.message)
+          ? "서버에서 제작 현황을 불러오지 못했습니다. 잠시 후 다시 조회해주세요."
+          : StoryHeavenCommon.readableError(error);
+    selectors.gate.querySelector("[data-common-login]").hidden = !login;
+    document.querySelector("[data-access-retry]").hidden = login || denied;
+    document.querySelector("[data-db-warning]").hidden = true;
     stopQueueRefresh();
   }
 
@@ -521,6 +546,9 @@
     const request = ++snapshotRequest;
     const payload = await StoryHeavenCommon.api("/api/storyheaven/operator/serial-engine/schedules");
     if (request !== snapshotRequest) return;
+    const warning = document.querySelector("[data-db-warning]");
+    warning.hidden = payload.databasePasswordDays == null || payload.databasePasswordDays > 30;
+    if (!warning.hidden) warning.textContent = `서버 DB 계정의 비밀번호 갱신이 필요합니다. 만료까지 ${Math.max(0, payload.databasePasswordDays)}일 남았습니다. 서버 담당자에게 알려주세요.`;
     const pollSeconds = Math.max(1, Number(payload.pollSeconds) || 60);
     const queue = payload.queue || {};
     syncServerClock(queue.updatedAt);

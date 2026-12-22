@@ -11,9 +11,9 @@
   <link rel="stylesheet" href="../../workspace.css?v=20260809-nav1">
   <link rel="stylesheet" href="./serial.css?v=20260920-ops3">
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.110.7"></script>
-  <script defer src="../../common.js?v=20260920-ops"></script>
+  <script defer src="../../common.js?v=20261223"></script>
   <script defer src="./genre-catalog.js?v=20260731-genre2"></script>
-  <script defer src="./serial.js?v=20260920-ops2"></script>
+  <script defer src="./serial.js?v=20261223"></script>
 </head>
 <body>
   <header class="site-header">
@@ -27,7 +27,8 @@
       <div class="engine-state" data-engine-state>연결 확인 중</div>
     </header>
     <div class="page-shell">
-      <section class="gate" data-access-gate><h2>관리자 확인이 필요합니다.</h2><p>이 화면은 서버에서 관리자 권한을 다시 확인합니다.</p><button class="button" type="button" data-common-login>관리자 로그인</button></section>
+      <section class="gate" data-access-gate role="status"><h2>운영 권한 확인 중</h2><p>서버에서 계정과 제작 현황을 확인하고 있습니다.</p><button class="button" type="button" data-common-login>관리자 로그인</button><button class="button" type="button" data-access-retry hidden>다시 조회</button></section>
+      <p class="gate" data-db-warning role="status" hidden></p>
       <section class="serial-dashboard" data-serial-dashboard hidden>
         <section class="serial-control-panel is-loading" data-serial-control-panel aria-live="polite">
           <div class="serial-control-copy">
