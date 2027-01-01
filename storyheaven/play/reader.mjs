@@ -1,5 +1,5 @@
 import {advance,validate,visible,parseData} from './engine.mjs'
-import {book,slot,episodeId} from './storage.mjs'
+import {book,slot,episodeId,readingUrl,rememberReading} from './storage.mjs'
 import {track as logEvent} from './events.mjs'
 import {extendBooks,publicData} from './publications.mjs'
 const $=id=>document.getElementById(id), body=$('text'), actions=$('actions'),dialog=document.querySelector('dialog')
@@ -54,11 +54,7 @@ async function start(){
   const compare=serial&&id==='hunter'&&!episode&&query.has('compare')
   let story=prologue,origin,chapter
   const historyKeys=[]
-  const chapterUrl=(n,keys=historyKeys)=>{
-    const params=new URLSearchParams({id,v:entry.version,episode:n,from:origin})
-    keys.slice(0,n-1).forEach((key,i)=>params.set(chapters[i].param,key))
-    return '?'+params
-  }
+  const chapterUrl=(n,keys=historyKeys)=>readingUrl(entry,n,origin,keys)
   const chapterId=n=>episodeId(id,n,origin,historyKeys,chapters)
   const trailKey=()=>slot(prologue.meta)+':trail:'+origin
   if(episode){
@@ -154,7 +150,7 @@ async function start(){
   const store=book(story,compare)
   if(!query.has('v')&&!compare&&!episode)history.replaceState(null,'','?id='+id+'&v='+m.version)
   let state=store.state,busy=false
-  let stopReading
+  let stopReading,endObserver,markFinished
   const positions=new Map()
   let controls
   if(compare){
@@ -221,7 +217,10 @@ async function start(){
   history.scrollRestoration='manual'
   addEventListener('scroll',()=>{clearTimeout(timer);timer=setTimeout(remember,350)},{passive:true})
   addEventListener('pagehide',remember)
-  document.addEventListener('visibilitychange',()=>{if(document.hidden)remember()})
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden)remember()
+    else markFinished?.()
+  })
   function panel(title){
     const p=$('panel')
     p.replaceChildren()
@@ -239,7 +238,13 @@ async function start(){
       for(const [i,item] of chapters.entries()){
         const title=(i+1)+'화. '+item.title
         if(episode===i+1)button(title+' · 다시 읽기',()=>{dialog.close();restart()},p)
-        else put(p,'a',title).href=episode?chapterUrl(i+1):'?id='+id+'&v='+entry.version+'&episode='+(i+1)
+        else {
+          const link=put(p,'a','')
+          put(link,'span',title)
+          link.href=episode?chapterUrl(i+1,state.completed?[...historyKeys,state.endingId]:historyKeys):'?id='+id+'&v='+entry.version+'&episode='+(i+1)
+          const outcome=historyKeys[i]
+          if(outcome)put(link,'small','내 선택 · '+item.choices[outcome])
+        }
       }
       if(state.completed)put(p,'p','내 선택 · '+g.nodes[state.endingId].ending)
       return
@@ -318,6 +323,8 @@ async function start(){
   }
   function render(){
     stopReading?.()
+    endObserver?.disconnect()
+    markFinished=null
     if(compare)comparison()
     const s=state,scene=scenes[s.nodeId],node=g.nodes[s.nodeId]
     if(episode&&!store.memory)try{
@@ -348,8 +355,29 @@ async function start(){
       if(block.type==='image'){const img=put(el,'img','');img.alt=block.text;img.src=dir+block.src}
       if(block.type==='audio'){const audio=put(el,'audio','');audio.controls=true;audio.preload='none';audio.src=dir+block.src}
     }
+    let last=body.lastElementChild
+    if(s.completed){
+      last=put(body,'span','','reading-end')
+      last.setAttribute('aria-hidden','true')
+    }
+    if(!store.memory&&!compare){
+      const finish=rememberReading(entry,episode,origin,historyKeys,s)
+      if(s.completed&&finish&&typeof IntersectionObserver==='function'){
+        markFinished=()=>{
+          if(!last.isConnected||document.hidden)return
+          const bounds=last.getBoundingClientRect()
+          if(bounds.top>innerHeight||bounds.bottom<0)return
+          finish()
+          endObserver.disconnect()
+          markFinished=null
+        }
+        endObserver=new IntersectionObserver(entries=>{
+          if(last.isConnected&&entries.some(e=>e.isIntersecting))markFinished?.()
+        })
+        endObserver.observe(last)
+      }
+    }
     if(entry.requests&&!compare){
-      const last=body.lastElementChild
       import('./demand.mjs').then(({recordReading})=>{
         if(last.isConnected)stopReading=recordReading(entry,episode,s.completed,Boolean(s.parentRunId),last)
       }).catch(()=>{})
@@ -370,7 +398,13 @@ async function start(){
         const panel=put(actions,'div','연재 요청 확인 중…')
         Promise.all([update,import('./demand.mjs')]).then(([, {showRequest}])=>{
           if(!panel.isConnected)return
-          if(!chapters[episode])return showRequest(panel,entry)
+          if(!chapters[episode]){
+            const jump=query.get('at')==='request'
+            query.delete('at')
+            return showRequest(panel,entry).then(()=>{
+              if(jump&&panel.isConnected)panel.scrollIntoView({block:'center'})
+            })
+          }
           const next=document.createElement('a')
           next.className='episode-link'
           next.textContent=(episode+1)+'화 읽기 · '+chapters[episode].title

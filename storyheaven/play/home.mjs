@@ -1,4 +1,4 @@
-import {slot} from './storage.mjs'
+import {recentReading} from './storage.mjs'
 import {track} from './events.mjs'
 import {extendBooks} from './publications.mjs'
 async function home(){
@@ -8,9 +8,6 @@ async function home(){
   if(!catalog.every(x=>/^[a-z0-9-]+$/.test(x.storyId)&&Number.isInteger(x.version)&&/^[\w-]+\.(png|webp|jpg)$/i.test(x.cover)))return
   if(!m)return
   const link=item=>'./play/?id='+item.storyId+'&v='+item.version
-  function saved(item){
-    try{return JSON.parse(localStorage.getItem(slot(item)))}catch{return null}
-  }
   document.documentElement.classList.add('renewed')
   document.title='스토리천국 · StoryHeaven'
   document.querySelectorAll('.brand').forEach(el=>{
@@ -64,24 +61,41 @@ async function home(){
   const shelf=document.createElement('section')
   shelf.id='cases'
   document.querySelector('#editorial').before(shelf)
+  const recents=add(shelf,'div','')
+  recents.className='reading-list'
+  function updateReading(){
+    recents.replaceChildren()
+    const records=catalog.map(item=>({item,reading:recentReading(item)}))
+    const featured=records[0].reading
+    cta.href=featured?'./play/'+featured.url:link(m)
+    cta.textContent=featured?.action||(m.episodeCount?'프롤로그 읽기':'사건 시작하기')
+    const active=records.filter(({reading})=>reading).sort((a,b)=>b.reading.at-a.reading.at)
+    recents.hidden=!active.length
+    if(!active.length)return
+    add(recents,'h2','최근 읽은 이야기')
+    for(const {item,reading} of active){
+      const row=add(recents,'a','')
+      row.href='./play/'+reading.url
+      const img=add(row,'img','')
+      img.alt=''
+      img.src='./play/'+item.storyId+'/v'+item.version+'/'+(item.portrait||item.cover)
+      const copy=add(row,'span','')
+      add(copy,'strong',item.title)
+      add(copy,'small',reading.title)
+      add(row,'b',reading.action+' →')
+    }
+  }
   function update(){
-    shelf.replaceChildren()
-    if(catalog.some(item=>item.requests)){
-      const requests=add(shelf,'div','')
-      requests.className='requests'
-      window.dispatchEvent(new CustomEvent('story-shelf',{detail:{requests,catalog}}))
-    }
-    const active=catalog.filter(i=>saved(i)&&!saved(i).completed)
-    cta.textContent=active.some(i=>i.storyId===m.storyId)?'이어서 읽기':saved(m)?.completed?'내 결말 보기':m.episodeCount?'프롤로그 읽기':'사건 시작하기'
-    if(active.length){
-      add(shelf,'h2','이어서 읽기')
-      for(const i of active)add(shelf,'a',i.title+' →').href=link(i)
-    }
+    shelf.replaceChildren(recents)
+    updateReading()
+    const requests=add(shelf,'div','')
+    requests.className='requests'
     add(shelf,'h2','선택형 이야기')
     const grid=add(shelf,'div','')
     grid.className='choice-library'
     for(const i of catalog.filter((v,index)=>catalog.findIndex(x=>x.storyId===v.storyId)===index)){
-      const book=add(grid,'a','')
+      const column=add(grid,'div','')
+      const book=add(column,'a','')
       book.href='./play/'+i.storyId+'/v'+i.version+'/'
       const cover=add(book,'img','')
       cover.alt=''
@@ -90,16 +104,39 @@ async function home(){
       add(book,'small',i.genre)
       add(book,'strong',i.title)
       add(book,'span',i.episodeCount?'프롤로그 + '+i.episodeCount+'화':'단편 완결')
+      if(i.requests){
+        const progress=add(column,'div','')
+        progress.dataset.demandFor=i.storyId
+      }
     }
+    if(catalog.some(item=>item.requests))window.dispatchEvent(new CustomEvent('story-shelf',{detail:{requests,catalog}}))
   }
   update()
-  extendBooks(catalog).then(()=>{
-    if(!catalog.some(b=>b.chapters?.at(-1)?.published))return
+  // The fragment target is inserted after the browser's initial anchor lookup.
+  if(location.hash==='#cases'){
+    const alignShelf=()=>{
+      if(location.hash!=='#cases')return
+      const top=document.querySelector('.site-header')?.getBoundingClientRect().height||0
+      scrollBy({top:shelf.getBoundingClientRect().top-top,behavior:'instant'})
+    }
+    alignShelf()
+    const initial=scrollY
+    Promise.allSettled([art.decode(),document.fonts.ready]).then(()=>{
+      if(Math.abs(scrollY-initial)<2)alignShelf()
+    })
+  }
+  async function refreshBooks(){
+    const count=catalog.reduce((n,b)=>n+(b.episodeCount||0),0)
+    await extendBooks(catalog).catch(()=>{})
+    if(count===catalog.reduce((n,b)=>n+(b.episodeCount||0),0))return
     if(latestLink)refreshLatest()
     update()
-  }).catch(()=>{})
-  addEventListener('pageshow',update)
-  addEventListener('storage',update)
+  }
+  refreshBooks()
+  addEventListener('pageshow',e=>{if(e.persisted){update();refreshBooks()}})
+  addEventListener('storage',e=>{
+    if(!e.key||e.key.startsWith('storyheaven:interactive:')&&e.key.endsWith(':reading'))updateReading()
+  })
   for(const [section,selector] of [['browse','[data-ranking-list] li'],['weekly','[data-weekly-list] .story-card'],['discover','[data-human-feed] .story-card']]){
     const el=document.getElementById(section)
     const sync=()=>{el.hidden=!el.querySelector(selector)}

@@ -13,6 +13,92 @@ export function episodeId(id,number,origin,history,chapters){
   }
   return prefix+'-b'+path.toString(36)
 }
+
+export function readingUrl(item,number,origin,keys=[]){
+  const params=new URLSearchParams({id:item.storyId,v:item.version})
+  if(number){
+    params.set('episode',number)
+    params.set('from',origin)
+    keys.slice(0,number-1).forEach((key,i)=>params.set(item.chapters[i].param,key))
+  }
+  return '?'+params
+}
+
+function stored(key){
+  try{return JSON.parse(localStorage.getItem(key))}catch{return null}
+}
+const readingKey=item=>slot(item)+':reading'
+const validOrigin=value=>typeof value==='string'&&/^[a-zA-Z][\w-]{0,63}$/.test(value)
+
+// Choosing an ending opens another scene; only reaching its end advances the shelf.
+export function rememberReading(item,episode,origin,keys,state){
+  const record={episode,origin,keys,run:state.runId,node:state.nodeId,at:Date.now(),finished:false}
+  const key=readingKey(item)
+  const current=stored(key)
+  if(current?.run===record.run&&current.node===record.node)record.finished=current.finished===true
+  try{localStorage.setItem(key,JSON.stringify(record))}catch{return}
+  return ()=>{
+    const latest=stored(key)
+    if(record.finished||latest?.run!==record.run||latest.node!==record.node||latest.at!==record.at)return
+    record.finished=true
+    try{localStorage.setItem(key,JSON.stringify(record))}catch{}
+  }
+}
+
+function stateFor(item,{episode,origin,keys}){
+  if(!Number.isInteger(episode)||episode<0||episode>(item.episodeCount||0))return
+  if(!episode)return stored(slot(item))
+  if(!validOrigin(origin)||!Array.isArray(keys)||keys.length!==episode-1||
+    !keys.every((key,i)=>typeof key==='string'&&Object.hasOwn(item.chapters[i].choices,key)))return
+  return stored(slot({...item,storyId:episodeId(item.storyId,episode,origin,keys,item.chapters)}))
+}
+
+// Earlier readers stored a trail per prologue ending, but no book-level pointer.
+function oldReading(item){
+  const base=slot(item),prefix=base+':trail:'
+  const first=stored(base)
+  let recent=first?{episode:0,keys:[],at:Date.parse(first.savedAt)||0}:null
+  if(!item.episodeCount)return recent
+  for(const name of Object.keys(localStorage)){
+    if(!name.startsWith(prefix))continue
+    const origin=name.slice(prefix.length),trail=stored(name)
+    if(!validOrigin(origin)||!Array.isArray(trail)||trail.length>item.episodeCount)continue
+    // Before a choice the trail excludes this episode; afterwards it includes it.
+    for(const episode of [trail.length,trail.length+1]){
+      if(!episode||episode>item.episodeCount)continue
+      const entry={episode,origin,keys:trail.slice(0,episode-1)}
+      const state=stateFor(item,entry)
+      if(!state||state.completed!==(episode===trail.length))continue
+      const at=Date.parse(state.savedAt)||0
+      if(!recent||at>=recent.at)recent={...entry,at}
+    }
+  }
+  return recent
+}
+
+export function recentReading(item){
+  try{
+    const current=stored(readingKey(item))
+    const record=current??oldReading(item)
+    if(!record)return
+    const state=stateFor(item,record)
+    if(!state||state.version!==item.version||!Array.isArray(state.log)||!state.runId)return
+    if(current&&(current.run!==state.runId||current.node!==state.nodeId))return
+    const {episode,origin,keys,at}=record
+    const finished=record.finished===true&&state.completed&&validOrigin(state.endingId)
+    const next=finished&&episode<item.episodeCount
+    const number=next?episode+1:episode
+    const trail=next?[...keys,state.endingId]:keys
+    const from=episode?origin:state.endingId
+    const label=number?number+'화':item.episodeCount?'프롤로그':'단편'
+    const request=finished&&!next&&episode>0&&item.requests
+    const action=next?label+' 읽기':request?'연재 요청 보기':finished?'내 결말 보기':label+' 이어 읽기'
+    return {episode,number,at,finished,action,origin:from,keys:trail,
+      url:readingUrl(item,number,from,trail)+(request?'&at=request':''),
+      title:number?(request?label+' · ':'')+item.chapters[number-1].title:label}
+  }catch{return}
+}
+
 export function book(story,preview=false){
   const {meta,graph}=story, key=slot(meta)
   let last=null, memory=false, found=new Set()

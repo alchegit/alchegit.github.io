@@ -4,6 +4,8 @@ body.case,.spot {--bg:#101b29;--fg:#fff7ea;--accent:#ff974d;background:var(--bg)
 .case *,.spot *{box-sizing:border-box;overflow-wrap:anywhere}
 .case header,.case main,.case #warning{margin:auto;width:min(100%,720px);padding:0 20px}
 .case header{display:flex;align-items:center;gap:12px;border-bottom:1px solid #78828c;padding:10px 14px}
+.case:not(:has(.comparison))>header{position:sticky;top:0;z-index:2;background:var(--bg)}
+.case article>div{scroll-margin-top:76px}
 .case header strong{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
 .case button,.case a,.case summary,.case select{cursor:pointer;font:inherit;display:block;padding:11px 6px;min-height:44px;color:inherit;background:none;border:none;text-decoration:none}
 .case header button,.case header a{font-size:14px;font-weight:700;min-width:44px;text-align:center}
@@ -44,13 +46,42 @@ body.case,.spot {--bg:#101b29;--fg:#fff7ea;--accent:#ff974d;background:var(--bg)
 #cases{padding:32px 6%;background:#182738;color:#fff7ea}
 #cases a{display:block;padding:16px 0;color:#ffb478;font-weight:bold}
 #cases h2{font-size:22px;margin:0}
+#cases{scroll-margin-top:120px}
+#cases .reading-list{max-width:1152px;margin-bottom:30px}
+#cases .reading-list a{display:grid;grid-template-columns:52px minmax(0,1fr) auto;align-items:center;gap:16px;border-bottom:1px solid #465869;text-decoration:none}
+#cases .reading-list img{width:52px;height:72px;object-fit:cover;border-radius:4px}
+#cases .reading-list span{display:grid;gap:4px}
+#cases .reading-list strong{color:#fff7ea;font-size:17px;line-height:1.45}
+#cases .reading-list small{font-size:14px;color:#c3d4e5;font-weight:500}
+#cases .reading-list b{font-size:15px;color:#ffb478}
+#cases .reading-list a:is(:hover,:focus-visible) b{text-decoration:underline}
+@media(max-width:600px){
+  #cases .reading-list a{grid-template-columns:56px minmax(0,1fr);gap:5px 12px}
+  #cases .reading-list img{grid-row:span 2;width:56px;height:84px}
+  #cases .reading-list strong{font-size:16px}
+  #cases .reading-list small{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+}
+.case .reading-end{display:block;height:1px}
+.case dialog a small{display:block;margin-top:4px}
+.case .resume-book{margin:20px auto;padding:14px;background:#ff984e;color:#101721;text-align:center;font-weight:800;border-radius:6px}
+.case main>a.resume-book+section a.episode-link{background:none;border:1px solid var(--accent);color:var(--fg)}
+.case section a[aria-current=location]{color:var(--accent);font-weight:800}
+.case section a[aria-current=location]::before{content:"최근 · "}
 #cases .choice-library{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:22px;max-width:1152px}
-#cases .choice-library a{display:flex;flex-direction:column;gap:6px;text-decoration:none;line-height:1.45}
+#cases .choice-library>div{display:flex;flex-direction:column;min-width:0}
+#cases .choice-library>div>a{display:flex;flex-direction:column;gap:6px;text-decoration:none;line-height:1.45;flex:1;padding-bottom:6px}
 #cases .choice-library img{width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:5px;margin-bottom:6px}
 #cases .choice-library small{font-size:14px;color:#ffb478}
 #cases .choice-library strong{font-size:19px;color:#fff7ea}
 #cases .choice-library span{font-size:14px;color:#c3d4e5;margin-top:auto}
 #cases .choice-library a:is(:focus-visible,:hover) strong{text-decoration:underline;text-underline-offset:4px}
+#cases [data-demand-for]{min-height:50px}
+#cases [data-demand-for] a{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:5px;padding:8px 0 12px;font-size:14px;min-height:44px;text-decoration:none}
+#cases [data-demand-for] span{margin:0;color:#ffdfbd;white-space:nowrap}
+#cases [data-demand-for] progress{width:100%;height:6px;border:0;appearance:none;background:#485b71;accent-color:#ff9a50}
+#cases [data-demand-for] progress::-webkit-progress-bar{background:#485b71}
+#cases [data-demand-for] progress::-webkit-progress-value{background:#ff9a50}
+#cases [data-demand-for] progress::-moz-progress-bar{background:#ff9a50}
 @media(max-width:740px){
   #cases .choice-library{grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px}
   #cases .choice-library strong{font-size:16px}

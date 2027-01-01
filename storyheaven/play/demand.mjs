@@ -1,4 +1,5 @@
 import {extendBooks} from './publications.mjs'
+import {readingUrl,recentReading} from './storage.mjs'
 
 const url='/api/storyheaven/interactive'
 const states={open:'요청 모집 중',queued:'연재 확정 · 제작 대기',writing:'연재 확정 · 집필 중',review:'공개 전 검수 중',paused:'제작 일시 정지',failed:'제작 재개 준비 중',ended:'완결',published:'공개 완료'}
@@ -130,24 +131,44 @@ export function recordReading(entry,episode,completed,replayed,last){
 }
 
 export async function showShelf(root,catalog,api){
+  const indicators=root.closest('#cases')?.querySelectorAll('[data-demand-for]')??[]
+  for(const indicator of indicators)indicator.replaceChildren()
   const rows=await api(url)
+  if(!root.isConnected)return
   const books=new Map(catalog.map(item=>[item.storyId,item]))
   const visible=rows.filter(r=>books.has(r.id)&&r.phase!=='ended'&&
     (r.phase==='published'?r.requested&&r.notify&&r.released+5<=books.get(r.id).episodeCount:r.released===books.get(r.id).episodeCount))
   root.replaceChildren()
   if(!visible.length)return
+  for(const indicator of indicators){
+    const r=visible.find(row=>row.id===indicator.dataset.demandFor&&row.phase!=='published')
+    if(!r)continue
+    const item=books.get(r.id),last=recentReading(item)
+    const link=add(indicator,'a','')
+    link.href='./play/'+(last?.number===r.released?last.url:readingUrl(item,r.released,last?.origin||'new',last?.keys))
+    link.setAttribute('aria-label',item.title+' · '+range(r)+' '+states[r.phase]+' · '+r.count+'명 / 목표 '+r.goal+'명')
+    if(r.phase==='open'){
+      add(link,'b',r.requested?'요청 완료':'연재 요청')
+      add(link,'span',r.count+' / '+r.goal+'명')
+      const bar=add(link,'progress','')
+      bar.max=r.goal
+      bar.value=r.count
+      bar.setAttribute('aria-label',range(r)+' 연재 요청')
+    }else add(link,'b',r.phase==='queued'?'제작 대기':r.phase==='writing'?'집필 중 · '+r.parts+'/5편':states[r.phase])
+  }
   for(const [title,group] of [
     ['새 연재 알림',visible.filter(r=>r.phase==='published')],
-    ['내가 응원한 작품',visible.filter(r=>r.requested&&r.phase!=='published')],
-    ['연재가 확정됐어요',visible.filter(r=>!r.requested&&r.phase!=='open')],
-    ['다음 이야기를 기다려요',visible.filter(r=>!r.requested&&r.phase==='open').sort((a,b)=>a.goal-a.count-(b.goal-b.count))]
+    ['내가 응원한 작품',visible.filter(r=>r.requested&&r.phase!=='published')]
   ]){
     if(!group.length)continue
     add(root,'h2',title)
     for(const r of group){
       const current=r.phase==='published'?r.released+1:r.released
       const info=r.phase==='open'?r.count+' / '+r.goal+'명 · '+(r.goal-r.count)+'명 남음':states[r.phase]
-      add(root,'a',books.get(r.id).title+' · '+range(r)+' '+info).href='./play/?id='+r.id+'&episode='+current
+      const book=books.get(r.id)
+      const recent=recentReading(book)
+      const path=recent?.number===current?recent.url:recent?.origin?readingUrl(book,current,recent.origin,recent.keys):'?id='+r.id+'&episode='+current
+      add(root,'a',book.title+' · '+range(r)+' '+info).href='./play/'+path
       if(r.phase==='published')action(root,'알림 확인',async e=>{
         e.target.disabled=true
         try{

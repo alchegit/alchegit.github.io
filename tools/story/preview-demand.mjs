@@ -64,7 +64,7 @@ select.onchange=refresh
 document.querySelector('#reset').onclick=async()=>{await api('reset');refresh()}
 refresh()
 </script></body></html>`
-const files={'/case.css':'case.css','/publications.mjs':'publications.mjs','/demand.mjs':'demand.mjs','/storyheaven/play/catalog.json':'catalog.json'}
+const files={'/case.css':'case.css','/publications.mjs':'publications.mjs','/demand.mjs':'demand.mjs','/storage.mjs':'storage.mjs','/engine.mjs':'engine.mjs','/storyheaven/play/catalog.json':'catalog.json'}
 http.createServer(async(req,res)=>{
   res.setHeader('Cache-Control','no-store')
   if(req.headers.host!==host)return res.writeHead(403).end()

@@ -54,9 +54,11 @@ try{
     await p.screenshot({path:'test-results/hunter-read-'+width+'.png'})
     const middle=p.locator('#text .paragraph').nth(36)
     await middle.evaluate(el=>el.scrollIntoView())
+    const anchor=(await middle.boundingBox()).y
+    assert.ok(anchor>=(await p.locator('header').boundingBox()).height)
     await p.reload()
     await p.waitForFunction(()=>window.scrollY>100)
-    assert.ok(Math.abs((await middle.boundingBox()).y)<3)
+    assert.ok(Math.abs((await middle.boundingBox()).y-anchor)<3)
     const choose=async n=>{
       await p.waitForTimeout(300)
       await p.locator('#actions>button').nth(n).click()
