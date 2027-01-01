@@ -1,0 +1,14 @@
+{
+  "storyId": "office-0900",
+  "version": 1,
+  "title": "대한민국에서 나만 출근했다",
+  "teaser": "오전 9시, 빈 사무실에서 죽은 팀장의 메시지를 받았다.\n“김 대리, 오늘도 내 퇴근 버튼 좀 눌러 줘.”",
+  "cover": "office.png",
+  "language": "ko",
+  "genre": "직장 미스터리",
+  "format": "interactive",
+  "estimatedMinutes": 4,
+  "contentNotice": "과로와 동료의 죽음에 관한 이야기",
+  "question": "퇴근 기록과 목소리 중 하나만 복구할 수 있다면?",
+  "endingCount": 3
+}

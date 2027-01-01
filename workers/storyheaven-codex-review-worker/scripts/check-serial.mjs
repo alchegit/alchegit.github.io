@@ -58,6 +58,9 @@ assert.match(prompt, /exposition helper who simply cooperates does not qualify/u
 assert.match(prompt, /at least two concrete on-page payoffs/u);
 assert.match(prompt, /after all invented terms are removed/u);
 assert.match(prompt, /Korean semantic agreement is a publication gate/u);
+for(const type of ["voice_sample","voice_review","write_draft","editorial_critique","editorial_review","rewrite_draft","line_polish"]){
+  assert.match(buildSerialPrompt({...job,type}),/직전 행동과 다음 응답/u,type)
+}
 assert.match(prompt, /An impossible subject-predicate pairing/u);
 assert.match(prompt, /do not approve the draft while any such sentence remains/u);
 assert.match(prompt, /scoreEvidence/u);

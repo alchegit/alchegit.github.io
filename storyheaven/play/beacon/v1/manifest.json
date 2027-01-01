@@ -1,0 +1,58 @@
+{
+  "storyId": "beacon",
+  "version": 1,
+  "title": "검성은 오늘도 등대에 불을 켠다",
+  "teaser": "전생에 내가 침몰시킨 배가 열아홉 번째 생일에 돌아왔다. 갑판 위에서 나를 부르는 건, 아직 열두 살인 내 딸이었다.",
+  "genre": "정통 판타지 · 환생",
+  "question": "배 한 척만 들일 수 있는 항구에서, 누구에게 먼저 불을 밝혀 줄까?",
+  "cover": "cover.png",
+  "language": "ko",
+  "format": "interactive",
+  "estimatedMinutes": 3,
+  "contentNotice": "해상 조난과 검술 대결",
+  "episodeCount": 5,
+  "requests": true,
+  "endingCount": 2,
+  "chapters": [
+    {
+      "title": "아빠가 나보다 어리다",
+      "param": "e1",
+      "choices": {
+        "anchor": "종소리가 멎은 섬",
+        "aboard": "한 사람 몫의 저녁"
+      }
+    },
+    {
+      "title": "그날의 명령",
+      "param": "e2",
+      "choices": {
+        "duel": "내가 제일 싫어하던 기술",
+        "royal": "서명을 대신할 사람"
+      }
+    },
+    {
+      "title": "우리 엄마는 세관에서 일했다",
+      "param": "e3",
+      "choices": {
+        "break": "반으로 나눈 편지",
+        "oath": "등대의 두 번째 당번"
+      }
+    },
+    {
+      "title": "아직 한 척 남았다",
+      "param": "e4",
+      "choices": {
+        "fleet": "생선 한 마리 값",
+        "wave": "바다 한가운데 뜬 편지"
+      }
+    },
+    {
+      "title": "문 앞에 두고 가지 마세요",
+      "param": "e5",
+      "choices": {
+        "west": "세 사람 몫의 표",
+        "room": "취침 당번"
+      }
+    }
+  ]
+}

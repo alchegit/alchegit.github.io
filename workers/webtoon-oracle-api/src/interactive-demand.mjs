@@ -1,0 +1,183 @@
+import {randomUUID} from 'node:crypto'
+
+function check(ok,message,status=409){
+  if(!ok)throw Object.assign(new Error(message),{status})
+}
+function roundKey(id,released){
+  check(typeof id==='string'&&/^[a-z][a-z0-9-]{0,63}$/.test(id)&&Number.isInteger(released)&&released>=5&&released<=999990&&released%5===0,'invalid_round',400)
+  return {id,base:released}
+}
+function goal(n){
+  check(Number.isInteger(n)&&n>=1&&n<=100000,'invalid_goal',400)
+  return n
+}
+const condition='story_id=:id and released=:base'
+const readSql="select r.story_id,r.released,r.goal,r.phase,r.reason,"+
+  "(select count(*) from sh_story_requests v where v.story_id=r.story_id and v.released=r.released) as votes,"+
+  "(select count(*) from sh_story_parts d where d.story_id=r.story_id and d.released=r.released) as parts,"+
+  "(select max(v.notify) from sh_story_requests v where v.story_id=r.story_id and v.released=r.released and v.user_id=:member) as mine "+
+  "from sh_story_rounds r"
+function summary(r){
+  return {id:r.STORY_ID,released:r.RELEASED,goal:r.GOAL,phase:r.PHASE,count:r.VOTES,parts:r.PARTS,
+    requested:r.MINE!=null,notify:r.MINE===1}
+}
+async function read(c,k,member=null){
+  const r=(await c.execute(readSql+' where r.story_id=:id and r.released=:base',{...k,member})).rows[0]
+  check(r,'unknown_round',404)
+  return summary(r)
+}
+// Lock the round before counting, voting, changing goals or advancing the job.
+async function lock(c,k){
+  const r=(await c.execute('select phase,claim_id,lease_until from sh_story_rounds where '+condition+' for update',k)).rows[0]
+  check(r,'unknown_round',404)
+  return r
+}
+async function setPhase(c,k,phase,reason=null){
+  await c.execute("update sh_story_rounds set phase=:phase,claim_id=null,lease_until=null,reason=:reason,"+
+    "queued_at=case when :phase='queued' then :stamp else queued_at end where "+condition,{...k,phase,reason,stamp:Date.now()})
+}
+async function decide(c,k,member){
+  const r=await read(c,k,member)
+  if(r.phase==='open'&&r.count>=r.goal){
+    await setPhase(c,k,'queued')
+    r.phase='queued'
+  }
+  return r
+}
+export function checkPart(part,n){
+  check(part&&typeof part.title==='string'&&part.title.startsWith(n+'화. ')&&part.title.slice((n+'화. ').length).trim()&&part.title.length<100,'invalid_title',400)
+  check(typeof part.time==='string'&&part.time.trim(),'invalid_time',400)
+  const paragraphs=arr=>Array.isArray(arr)&&arr.length&&arr.every(t=>typeof t==='string'&&t.trim())
+  check(paragraphs(part.opening)&&paragraphs(part.turn)&&paragraphs(part.bridge)&&paragraphs(part.decision),'invalid_chapter',400)
+  check(part.previous&&Object.keys(part.previous).length===2&&Object.values(part.previous).every(paragraphs),'invalid_previous',400)
+  check(Number.isInteger(part.clueFrom)&&part.clueFrom>0&&part.clueFrom<n&&part.clue&&Object.keys(part.clue).length===2&&Object.values(part.clue).every(paragraphs),'invalid_clue',400)
+  const routes=Object.entries(part.routes||{})
+  check(!Object.hasOwn(part.routes||{},'bus'),'reserved_route',400)
+  check(routes.length===2&&routes.every(([id,r])=>/^[a-z][a-z0-9_]{1,24}$/.test(id)&&r&&typeof r.title==='string'&&r.title.trim()&&typeof r.label==='string'&&r.label.trim()&&paragraphs(r.text)),'invalid_routes',400)
+  check(routes[0][1].label!==routes[1][1].label&&JSON.stringify(routes[0][1].text)!==JSON.stringify(routes[1][1].text),'duplicate_routes',400)
+  check(JSON.stringify(part).length<100000,'part_too_large',400)
+}
+
+export function demandService({withConnection,withTransaction,clob=x=>x,paused=()=>false}){
+  async function running(c){
+    const runtime=(await c.execute('select paused from storyheaven_serial_runtime where id = 1 for update')).rows[0]
+    check(!paused()&&runtime?.PAUSED==='N','serial_system_paused')
+  }
+  return {
+    interrupt:()=>withTransaction(async c=>{
+      // Invalidate even a very brief global pause between two heartbeats.
+      await c.execute("select paused from storyheaven_serial_runtime where id = 1 for update")
+      await c.execute("update sh_story_rounds set phase='queued',claim_id=null,lease_until=null where phase='writing'")
+    }),
+    record:(id,member,{episode,event,seconds=0})=>withTransaction(async c=>{
+      check(member&&Number.isInteger(episode)&&episode>=0&&['view','start','finish','replay'].includes(event)&&
+        Number.isInteger(seconds)&&seconds>=0&&seconds<=14400,'invalid_read',400)
+      const {rows}=await c.execute("select max(released) as latest from sh_story_rounds where story_id=:id",{id})
+      check(rows[0]?.LATEST&&episode<=rows[0].LATEST,'unknown_round',404)
+      const bind={id,member,num:episode,done:Number(event==='finish'),again:Number(event==='replay'),seconds}
+      const update=()=>c.execute('update sh_story_reads set started=1,reached_end=greatest(reached_end,:done),replayed=greatest(replayed,:again),active_seconds=greatest(active_seconds,:seconds) where story_id=:id and user_id=:member and episode_no=:num',bind)
+      if(!(await update()).rowsAffected){
+        try{await c.execute('insert into sh_story_reads(story_id,user_id,episode_no,started,reached_end,replayed,active_seconds) values(:id,:member,:num,1,:done,:again,:seconds)',bind)}
+        catch(e){if(e.errorNum!==1)throw e;await update()}
+      }
+      return {ok:true}
+    }),
+    metrics:(id,released)=>withConnection(async c=>{
+      const k=roundKey(id,released)
+      return (await c.execute("select d.episode_no as episode,count(*) as readers,sum(d.reached_end) as finished,sum(d.replayed) as replays,"+
+        "round(avg(nullif(d.active_seconds,0))) as seconds,count(case when d.reached_end=1 then v.user_id end) as supporters "+
+        "from sh_story_reads d left join sh_story_requests v on v.story_id=d.story_id and v.user_id=d.user_id and v.released=:base "+
+        "where d.story_id=:id and d.episode_no<=:base group by d.episode_no order by d.episode_no",k)).rows
+    }),
+    list:(member=null,admin=false)=>withConnection(async c=>{
+      const sql=readSql+(admin?'':" where r.phase<>'published' or exists (select 1 from sh_story_requests v where v.story_id=r.story_id and v.released=r.released and v.user_id=:member and v.notify=1)")+' order by r.story_id,r.released desc'
+      return (await c.execute(sql,{member})).rows.map(r=>admin?{...summary(r),reason:r.REASON}:summary(r))
+    }),
+    request:(id,member,{released,requested,notify=true})=>withTransaction(async c=>{
+      const k=roundKey(id,released)
+      check(member&&typeof requested==='boolean'&&typeof notify==='boolean','invalid_request',400)
+      const row=await lock(c,k)
+      const before=await read(c,k,member)
+      if(requested&&before.requested){
+        await c.execute('update sh_story_requests set notify=:notice where '+condition+' and user_id=:member',{...k,member,notice:Number(notify)})
+      }else if(requested!==before.requested){
+        check(row.PHASE==='open','round_closed')
+        if(requested)await c.execute('insert into sh_story_requests(story_id,released,user_id,notify) values(:id,:base,:member,:notice)',{...k,member,notice:Number(notify)})
+        else await c.execute('delete from sh_story_requests where '+condition+' and user_id=:member',{...k,member})
+      }
+      return decide(c,k,member)
+    }),
+    manage:(id,{released,action,target,from})=>withTransaction(async c=>{
+      const k=roundKey(id,released)
+      if(action==='register'){
+        check(!(await c.execute('select released from sh_story_rounds where story_id=:id',{id})).rows.length,'already_registered')
+        await c.execute("insert into sh_story_rounds(story_id,released,goal,phase) values(:id,:base,:target,'open')",{...k,target:goal(target??Math.min(20,released))})
+        return read(c,k)
+      }
+      const {PHASE:phase}=await lock(c,k)
+      if(action==='goal'&&phase==='open'){
+        await c.execute('update sh_story_rounds set goal=:target where '+condition,{...k,target:goal(target)})
+      }else if(action==='queue'&&phase==='open')await setPhase(c,k,'queued')
+      else if(action==='pause'&&['queued','writing'].includes(phase))await setPhase(c,k,'paused')
+      else if(action==='resume'&&['paused','failed'].includes(phase))await setPhase(c,k,'queued')
+      else if(action==='end'&&!['published','ended'].includes(phase))await setPhase(c,k,'ended')
+      else if(action==='revise'&&phase==='review'){
+        check(Number.isInteger(from)&&from>released&&from<=released+5,'invalid_episode',400)
+        const selection=' from sh_story_parts where '+condition+' and episode_no>=:first_no'
+        const params={...k,first_no:from}
+        await c.execute('insert into sh_story_revisions(revision_id,story_id,episode_no,manuscript) select :revision,story_id,episode_no,manuscript'+selection,{...params,revision:randomUUID()})
+        await c.execute('delete'+selection,params)
+        await setPhase(c,k,'queued')
+      }else if(action==='published'&&phase==='review'){
+        check((await read(c,k)).parts===5,'incomplete_batch')
+        await setPhase(c,k,'published')
+        const next=roundKey(id,released+5)
+        await c.execute("insert into sh_story_rounds(story_id,released,goal,phase) values(:id,:base,:target,'open')",{...next,target:goal(target??Math.min(20,next.base))})
+        return read(c,next)
+      }else check(false,'invalid_transition')
+      return decide(c,k,null)
+    }),
+    drafts:(id,released)=>withConnection(async c=>{
+      const k=roundKey(id,released)
+      const result=await c.execute('select manuscript from sh_story_parts where '+condition+' order by episode_no',k)
+      const parts=[]
+      for(const {MANUSCRIPT:value} of result.rows)parts.push(JSON.parse(typeof value==='string'?value:await value.getData()))
+      return parts
+    }),
+    claim:()=>withTransaction(async c=>{
+      await running(c)
+      const now=Date.now()
+      if((await c.execute("select 1 from sh_story_rounds where phase='writing' and lease_until>:stamp",{stamp:now})).rows.length)return null
+      const candidate=(await c.execute("select story_id,released from sh_story_rounds where phase='queued' or (phase='writing' and lease_until<=:stamp) order by queued_at,story_id",{stamp:now})).rows[0]
+      if(!candidate)return null
+      const k=roundKey(candidate.STORY_ID,candidate.RELEASED)
+      const row=await lock(c,k)
+      if(row.PHASE!=='queued'&&!(row.PHASE==='writing'&&row.LEASE_UNTIL<=now))return null
+      const claim=randomUUID()
+      await c.execute("update sh_story_rounds set phase='writing',claim_id=:claim,lease_until=:until_ms where "+condition,{...k,claim,until_ms:now+15*60000})
+      return {...await read(c,k),claim}
+    }),
+    heartbeat:({id,released,claim})=>withTransaction(async c=>{
+      await running(c)
+      const k=roundKey(id,released),row=await lock(c,k)
+      check(row.PHASE==='writing'&&row.CLAIM_ID===claim&&row.LEASE_UNTIL>Date.now(),'serial_job_lease_mismatch')
+      await c.execute('update sh_story_rounds set lease_until=:until_ms where '+condition,{...k,until_ms:Date.now()+900000})
+      return {renewed:true,leaseSeconds:900}
+    }),
+    finish:({id,released,claim,part,reason})=>withTransaction(async c=>{
+      await running(c)
+      const k=roundKey(id,released),row=await lock(c,k)
+      check(row.PHASE==='writing'&&row.CLAIM_ID===claim&&row.LEASE_UNTIL>Date.now(),'claim_expired')
+      if(reason)await setPhase(c,k,'failed',String(reason).slice(0,300))
+      else{
+        const {parts}=await read(c,k)
+        check(parts<5,'batch_complete')
+        const n=released+parts+1
+        checkPart(part,n)
+        await c.execute('insert into sh_story_parts(story_id,released,episode_no,manuscript) values(:id,:base,:num,:draft)',{...k,num:n,draft:clob(JSON.stringify(part))})
+        await setPhase(c,k,parts===4?'review':'queued')
+      }
+      return read(c,k)
+    })
+  }
+}

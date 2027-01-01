@@ -214,6 +214,15 @@
       if (request !== accessRequest) return;
       selectors.gate.hidden = true;
       selectors.dashboard.hidden = false;
+      const demand=document.querySelector('[data-demand]');
+      if(demand)demand.ontoggle=async()=>{
+        if(!demand.open)return;
+        const target=demand.querySelector('[data-demand-list]');
+        try{
+          const {showOperator}=await import('../../play/demand.mjs');
+          await showOperator(target,StoryHeavenCommon.api);
+        }catch{target.textContent='연재 요청 화면을 불러오지 못했습니다.'}
+      };
       scheduleQueueRefresh();
     } catch (error) {
       if (request === accessRequest) showAccess(error);
@@ -223,6 +232,13 @@
   }
 
   function showAccess(error) {
+    const demand=document.querySelector('[data-demand]');
+    if(demand){
+      demand.open=false;
+      const list=demand.querySelector('[data-demand-list]');
+      list.requestVersion=null;
+      list.replaceChildren();
+    }
     selectors.gate.hidden = false;
     selectors.dashboard.hidden = true;
     const login = !error || error.status === 401;

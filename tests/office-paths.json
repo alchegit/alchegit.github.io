@@ -1,0 +1,178 @@
+[
+  {
+    "nodes": [
+      "intro",
+      "desk",
+      "gate",
+      "review",
+      "sign",
+      "final",
+      "corrected"
+    ],
+    "choices": [
+      "gateLog",
+      "name",
+      "send"
+    ],
+    "ending": "corrected",
+    "flags": [
+      "G",
+      "S"
+    ],
+    "length": 2445
+  },
+  {
+    "nodes": [
+      "intro",
+      "desk",
+      "gate",
+      "review",
+      "sign",
+      "final",
+      "close"
+    ],
+    "choices": [
+      "gateLog",
+      "name",
+      "seal"
+    ],
+    "ending": "close",
+    "flags": [
+      "G",
+      "S"
+    ],
+    "length": 2363
+  },
+  {
+    "nodes": [
+      "intro",
+      "desk",
+      "gate",
+      "review",
+      "hide",
+      "final",
+      "trace"
+    ],
+    "choices": [
+      "gateLog",
+      "anon",
+      "send"
+    ],
+    "ending": "trace",
+    "flags": [
+      "G",
+      "A"
+    ],
+    "length": 2365
+  },
+  {
+    "nodes": [
+      "intro",
+      "desk",
+      "gate",
+      "review",
+      "hide",
+      "final",
+      "close"
+    ],
+    "choices": [
+      "gateLog",
+      "anon",
+      "seal"
+    ],
+    "ending": "close",
+    "flags": [
+      "G",
+      "A"
+    ],
+    "length": 2352
+  },
+  {
+    "nodes": [
+      "intro",
+      "desk",
+      "voice",
+      "review",
+      "sign",
+      "final",
+      "trace"
+    ],
+    "choices": [
+      "recording",
+      "name",
+      "send"
+    ],
+    "ending": "trace",
+    "flags": [
+      "V",
+      "S"
+    ],
+    "length": 2368
+  },
+  {
+    "nodes": [
+      "intro",
+      "desk",
+      "voice",
+      "review",
+      "sign",
+      "final",
+      "close"
+    ],
+    "choices": [
+      "recording",
+      "name",
+      "seal"
+    ],
+    "ending": "close",
+    "flags": [
+      "V",
+      "S"
+    ],
+    "length": 2363
+  },
+  {
+    "nodes": [
+      "intro",
+      "desk",
+      "voice",
+      "review",
+      "hide",
+      "final",
+      "trace"
+    ],
+    "choices": [
+      "recording",
+      "anon",
+      "send"
+    ],
+    "ending": "trace",
+    "flags": [
+      "V",
+      "A"
+    ],
+    "length": 2382
+  },
+  {
+    "nodes": [
+      "intro",
+      "desk",
+      "voice",
+      "review",
+      "hide",
+      "final",
+      "close"
+    ],
+    "choices": [
+      "recording",
+      "anon",
+      "seal"
+    ],
+    "ending": "close",
+    "flags": [
+      "V",
+      "A"
+    ],
+    "length": 2375
+  }
+]

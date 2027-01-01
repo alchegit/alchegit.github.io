@@ -1,0 +1,58 @@
+{
+  "storyId": "market",
+  "version": 1,
+  "title": "고수님, 계산은 하고 가셔야죠",
+  "teaser": "열여덟 그릇을 외상으로 먹고 사라진 노인이 천하제일인이라고? 소란은 장터를 지키러 비무대에 오른다. 무기는 늘 쓰던 솥뚜껑 하나면 충분하다.",
+  "genre": "무협 · 유쾌한 성장",
+  "question": "장사를 지키려면 이겨야 한다. 그런데 손님을 다치게 하면?",
+  "cover": "cover.png",
+  "language": "ko",
+  "format": "interactive",
+  "estimatedMinutes": 3,
+  "contentNotice": "가벼운 무술 대결",
+  "episodeCount": 5,
+  "requests": true,
+  "endingCount": 2,
+  "chapters": [
+    {
+      "title": "관 뚜껑도 뚜껑이다",
+      "param": "e1",
+      "choices": {
+        "lid": "내 뒤에서 드세요",
+        "rope": "은자보다 무거운 것"
+      }
+    },
+    {
+      "title": "주인 없는 가게",
+      "param": "e2",
+      "choices": {
+        "pawn": "한 자루에 백 냥",
+        "ledger": "잠들면 말을 한다"
+      }
+    },
+    {
+      "title": "물에 뜨는 돈",
+      "param": "e3",
+      "choices": {
+        "father": "기일에 살아 돌아온 사람",
+        "raft": "적이 둘이면 의자가 셋"
+      }
+    },
+    {
+      "title": "천 냥짜리 한 수",
+      "param": "e4",
+      "choices": {
+        "rules": "젓가락 하나",
+        "crowd": "열 집이 차린 밥상"
+      }
+    },
+    {
+      "title": "오늘부터 현금만 받습니다",
+      "param": "e5",
+      "choices": {
+        "travel": "남쪽으로 가는 국수 수레",
+        "stay": "고수 스무 명 더요"
+      }
+    }
+  ]
+}

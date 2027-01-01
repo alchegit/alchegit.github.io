@@ -1,0 +1,413 @@
+import {advance,validate,visible,parseData} from './engine.mjs'
+import {book,slot,episodeId} from './storage.mjs'
+import {track as logEvent} from './events.mjs'
+const $=id=>document.getElementById(id), body=$('text'), actions=$('actions'),dialog=document.querySelector('dialog')
+function put(root,tag,text,cls=''){
+  const node=document.createElement(tag)
+  node.className=cls
+  node.textContent=text
+  root.append(node)
+  return node
+}
+function button(label,fn,root=actions){
+  const el=put(root,'button',label)
+  el.onclick=fn
+  return el
+}
+async function get(path){
+  const r=await fetch(path)
+  if(!r.ok)throw Error(path)
+  return parseData(await r.text())
+}
+async function start(){
+  if(!window.storyFeatures?.reader)throw Error()
+  const catalog=await get('catalog.json'), query=new URLSearchParams(location.search)
+  const id=query.get('id')||catalog[0].storyId
+  const editions=catalog.filter(m=>m.storyId===id)
+  let entry=editions.find(m=>!query.has('v')||String(m.version)===query.get('v'))
+  if(!query.has('v'))try{
+    entry=editions.find(m=>{
+      const s=JSON.parse(localStorage.getItem('storyheaven:interactive:'+id+':v'+m.version))
+      return s&&!s.completed
+    })||entry
+  }catch{}
+  if(!entry||!/^[-\w]+$/.test(id))throw Error()
+  const dir=id+'/v'+entry.version+'/'
+  const prologue=await get(dir+'story.json')
+  if(prologue.meta.storyId!==id||prologue.meta.version!==entry.version)throw Error()
+  const serial=entry.episodeCount>0&&entry.chapters?.length===entry.episodeCount
+  const chapters=entry.chapters??[]
+  const number=Number(query.get('episode'))
+  const episode=serial&&Number.isInteger(number)&&number>0&&number<=chapters.length?number:0
+  const compare=serial&&id==='hunter'&&!episode&&query.has('compare')
+  let story=prologue,origin,chapter
+  const historyKeys=[]
+  const chapterUrl=(n,keys=historyKeys)=>{
+    const params=new URLSearchParams({id,v:entry.version,episode:n,from:origin})
+    keys.slice(0,n-1).forEach((key,i)=>params.set(chapters[i].param,key))
+    return '?'+params
+  }
+  const chapterId=n=>episodeId(id,n,origin,historyKeys,chapters)
+  const trailKey=()=>slot(prologue.meta)+':trail:'+origin
+  if(episode){
+    chapter=await get(dir+'episode-'+episode+'.json')
+    const prior=book(prologue)
+    const previous=query.get('from')||(!prior.damaged&&prior.state.endingId)
+    origin=prologue.graph.nodes[previous]?.ending?previous:'new'
+    let trail=[]
+    try{
+      const saved=JSON.parse(localStorage.getItem(trailKey()))
+      if(Array.isArray(saved))trail=saved
+    }catch{}
+    for(let n=1;n<episode;n++){
+      const {param,choices}=chapters[n-1]
+      const samePath=historyKeys.every((key,i)=>trail[i]===key)
+      let outcome=query.get(param)||(samePath&&trail[n-1])
+      if(!outcome)try{
+        outcome=JSON.parse(localStorage.getItem(slot({...prologue.meta,storyId:chapterId(n)})))?.endingId
+      }catch{}
+      if(!Object.hasOwn(choices,outcome)){
+        body.replaceChildren()
+        put(body,'h1',chapter.title)
+        put(body,'p',n+'화의 어느 선택에서 이어 읽을까요?')
+        for(const [key,label] of Object.entries(choices)){
+          put(actions,'a',label,'episode-link').href=chapterUrl(episode,[...historyKeys,key])
+        }
+        if(episode>=4){
+          const defaults=chapters.slice(historyKeys.length,episode-1).map(c=>Object.keys(c.choices)[0])
+          put(actions,'a',episode+'화 바로 읽기 · 추천 경로').href=chapterUrl(episode,[...historyKeys,...defaults])
+        }
+        put(actions,'a',n+'화부터 읽기').href=chapterUrl(n)
+        return
+      }
+      historyKeys.push(outcome)
+    }
+    const scene=(title,lines)=>({title,time:chapter.time,blocks:lines.map(text=>({type:'paragraph',text}))})
+    const routes=Object.entries(chapter.routes)
+    const storyId=chapterId(episode)
+    const choices=routes.map(([key,route])=>({id:'take_'+key,label:route.label,to:key,set:[]}))
+    const [via,second]=historyKeys
+    const clueKey=chapter.clueFrom===0?origin:historyKeys[chapter.clueFrom-1]
+    const lines=chapter.previous&&!chapter.clue
+      ?[...chapter.opening,...chapter.previous[historyKeys.at(-1)??origin],...chapter.turn]
+      :episode>=4
+      ?[...chapter.opening,...chapter.previous[historyKeys.at(-1)],...chapter.turn,...chapter.clue[clueKey],...chapter.bridge,...chapter.decision]
+      :episode===3
+      ?[...chapter.opening[second],...chapter.clue[via],...chapter.turn,...chapter.approach[origin],...chapter.bridge,...chapter.decision]
+      :episode===2
+      ?[...chapter.opening[via],...chapter.turn,...chapter.approach[origin],...chapter.bridge,...chapter.clue[via],...chapter.decision]
+      :[...chapter.opening,...chapter.approach[origin],...chapter.turn]
+    const nodes={bus:{choices}},pages={bus:scene(chapter.title,lines)}
+    if(chapter.illustrations||(chapter.illustration&&!routes.some(([,route])=>route.pictureAfter))){
+      const {src,alt}=chapter.illustration??chapter.illustrations[second]
+      pages.bus.blocks.unshift({type:'image',src,text:alt})
+    }
+    for(const [key,route] of routes){
+      nodes[key]={ending:route.title}
+      pages[key]=scene(route.title,route.text)
+      if(route.pictureAfter&&chapter.illustration){
+        const i=route.text.indexOf(route.pictureAfter)
+        if(i!==-1)pages[key].blocks.splice(i+1,0,{type:'image',src:chapter.illustration.src,text:chapter.illustration.alt})
+      }
+      if(chapter.rescue)pages[key].blocks.unshift(...chapter.rescue[historyKeys.at(-1)].map(text=>({type:'paragraph',text})))
+    }
+    story={meta:{...prologue.meta,storyId,clues:{},required:{},exclusive:[]},
+      graph:{schemaVersion:1,storyId,version:entry.version,start:'bus',flags:[],nodes},scenes:pages}
+    // Preserve the OAuth callback until Supabase initializes.
+    if(!location.hash&&!query.has('code'))history.replaceState(null,'',chapterUrl(episode))
+  }
+  const {graph:g,meta:m,scenes}=story
+  const track=compare?()=>{}:logEvent
+  const original=compare?await get(dir+'original.json'):null
+  const currentScenes={gym:scenes.gym,sky:scenes.sky}
+  let compact=query.get('edition')!=='original'
+  function setEdition(){
+    for(const key of ['gym','sky']){
+      scenes[key]=compact?currentScenes[key]:{...currentScenes[key],blocks:original[key].map(text=>({type:'paragraph',text}))}
+    }
+  }
+  if(compare)setEdition()
+  const paths=validate(story),count=new Set(paths.map(p=>p.ending)).size
+  $('name').textContent=document.title=m.title
+  const store=book(story,compare)
+  if(!query.has('v')&&!compare&&!episode)history.replaceState(null,'','?id='+id+'&v='+m.version)
+  let state=store.state,busy=false
+  let stopReading
+  const positions=new Map()
+  let controls
+  if(compare){
+    controls=document.createElement('nav')
+    controls.className='comparison'
+    controls.setAttribute('aria-label','시독 원고 비교')
+    $('warning').before(controls)
+    const first=query.get('compare')
+    if(first==='gym'||first==='sky')state=branch(first)
+  }
+  function branch(key){
+    const fresh=store.create()
+    return advance(story,fresh,{from:g.start,seq:0,choiceId:g.nodes[g.start].choices.find(c=>c.to===key).id})
+  }
+  function comparison(){
+    controls.replaceChildren()
+    const current=state.nodeId
+    const positionKey=()=>state.nodeId+':'+compact
+    function switchTo(key,edition){
+      if(busy)return
+      positions.set(positionKey(),scrollY)
+      compact=edition
+      setEdition()
+      if(current!==key)state=key===g.start?store.create():branch(key)
+      render()
+      scrollTo(0,positions.get(positionKey())||0)
+    }
+    for(const [key,label] of [['start','처음'],['gym','체육관'],['sky','옥상']]){
+      const el=button(label,()=>switchTo(key,compact),controls)
+      el.setAttribute('aria-pressed',String(current===key))
+    }
+    if(current==='gym'||current==='sky'){
+      for(const [label,value] of [['원본',false],['개선본',true]]){
+        const el=button(label,()=>switchTo(current,value),controls)
+        el.setAttribute('aria-pressed',String(compact===value))
+      }
+    }else put(controls,'small','비교 시독')
+  }
+  // Keep reading position separate from the versioned choice log.
+  const bookmarkKey=slot(m)+':position'
+  let timer
+  function remember(){
+    if(store.memory||!body.querySelector('h1'))return
+    try{
+      const saved=JSON.parse(localStorage.getItem(slot(m)))
+      if(saved?.runId!==state.runId||saved.seq!==state.seq)return
+      const blocks=body.querySelectorAll(':scope > div')
+      const index=scrollY<20?-1:Array.from(blocks).findIndex(el=>el.getBoundingClientRect().bottom>90)
+      if(index<0){localStorage.removeItem(bookmarkKey);return}
+      localStorage.setItem(bookmarkKey,JSON.stringify({run:state.runId,node:state.nodeId,index,offset:blocks[index].getBoundingClientRect().top}))
+    }catch{}
+  }
+  async function restore(){
+    const current=state
+    try{
+      const mark=JSON.parse(localStorage.getItem(bookmarkKey))
+      if(mark?.run!==current.runId||mark.node!==current.nodeId||!Number.isFinite(mark.offset))return
+      const block=body.querySelectorAll(':scope > div')[mark.index]
+      if(!block)return
+      await Promise.allSettled([document.fonts.ready,...Array.from(body.querySelectorAll('img'),img=>img.decode())])
+      if(current===state&&scrollY<20)scrollBy(0,block.getBoundingClientRect().top-mark.offset)
+    }catch{}
+  }
+  history.scrollRestoration='manual'
+  addEventListener('scroll',()=>{clearTimeout(timer);timer=setTimeout(remember,350)},{passive:true})
+  addEventListener('pagehide',remember)
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)remember()})
+  function panel(title){
+    const p=$('panel')
+    p.replaceChildren()
+    put(p,'h2',title)
+    dialog.showModal()
+    return p
+  }
+  const showChapters=episode||(serial&&!g.flags.length)
+  $('clues').onclick=()=>{
+    if(showChapters){
+      const p=panel('회차 목록')
+      const title=prologue.scenes[prologue.graph.start].title
+      if(episode)put(p,'a',title).href='?id='+id+'&v='+entry.version
+      else button(title+' · 다시 읽기',()=>{dialog.close();restart()},p)
+      for(const [i,item] of chapters.entries()){
+        const title=(i+1)+'화. '+item.title
+        if(episode===i+1)button(title+' · 다시 읽기',()=>{dialog.close();restart()},p)
+        else put(p,'a',title).href=episode?chapterUrl(i+1):'?id='+id+'&v='+entry.version+'&episode='+(i+1)
+      }
+      if(state.completed)put(p,'p','내 선택 · '+g.nodes[state.endingId].ending)
+      return
+    }
+    const p=panel('단서함')
+    if(!state.flags.length)put(p,'p','아직 모은 단서가 없습니다.')
+    for(const f of state.flags){
+      const d=put(p,'details','')
+      put(d,'summary',m.clues[f])
+      const origin=state.log.find(a=>g.nodes[a.from].choices?.find(c=>c.id===a.choiceId)?.set.includes(f))
+      put(d,'p',visible(scenes[origin.target],state.flags).map(b=>b.text).join('\n'))
+      d.ontoggle=()=>{if(d.open)track('clue_open',m,state,{clue:f})}
+    }
+  }
+  const settingsKey='storyheaven.reader-settings.v1'
+  let settings={}
+  try{settings=JSON.parse(localStorage.getItem(settingsKey))||{}}catch{}
+  function apply(){
+    body.style.fontSize=Math.min(28,Math.max(16,Number(settings.size)||19))+'px'
+    body.style.lineHeight=Math.min(2.5,Math.max(1.7,Number(settings.line)||1.9))
+    body.style.fontFamily=settings.font==='sans'?'sans-serif':'Batang,serif'
+    document.body.dataset.theme=settings.theme||'night'
+  }
+  apply()
+  $('prefs').onclick=()=>{
+    const p=panel('독서 설정')
+    if(entry.requests&&!compare){
+      const opt=put(put(p,'label','회원 독서 통계 전송 (선택)'),'input','')
+      opt.type='checkbox'
+      try{opt.checked=localStorage.getItem('storyheaven:reading-stats')==='yes'}catch{opt.disabled=true}
+      opt.onchange=()=>{
+        localStorage.setItem('storyheaven:reading-stats',opt.checked?'yes':'no')
+        if(!opt.checked)stopReading?.()
+      }
+      put(p,'small','로그인 시 다음 장면부터 회차 열람, 끝 도달, 재독 여부와 화면 표시 시간을 집계합니다.')
+    }
+    for(const [k,title,list] of [['size','글자 크기',[16,18,19,20,22,24,26,28]],['line','줄 간격',[1.7,1.9,2.1,2.3,2.5]],['font','글꼴',['명조','고딕']],['theme','배경',['야간','종이','회색']]]){
+      const select=put(put(p,'label',title),'select','')
+      list.forEach((v,i)=>select.add(new Option(v,({font:['serif','sans'],theme:['night','paper','mist']})[k]?.[i]??v)))
+      select.value=settings[k]??({size:19,line:1.9,font:'serif',theme:'night'})[k]
+      select.onchange=()=>{
+        settings[k]=select.value
+        apply()
+        if(!compare)try{localStorage.setItem(settingsKey,JSON.stringify(settings))}catch{}
+      }
+    }
+  }
+  const choices=s=>s.log.filter(a=>a.choiceId!=='continue').map(a=>({...a,label:g.nodes[a.from].choices.find(c=>c.id===a.choiceId).label}))
+  async function restart(log=[],choiceId){
+    const fork=store.create(log,state.runId)
+    const next=choiceId?advance(story,fork,{from:fork.nodeId,seq:fork.seq,choiceId}):fork
+    await commit(next,'replay_start',{mode:log.length||choiceId?'branch':'first'})
+    if(choiceId&&state===next)track('choice_commit',m,next,{choiceId})
+  }
+  async function commit(next,event,extra={}){
+    if(busy||next===state&&event==='choice_commit')return
+    busy=true
+    const save=()=>store.save(next)
+    let ok
+    try{ok=navigator.locks?await navigator.locks.request('story-'+id,save):save()}catch{ok=save()}
+    if(!ok){
+      actions.replaceChildren()
+      put(actions,'p','다른 탭에서 진행 기록이 바뀌었습니다.')
+      button('최신 기록 열기',()=>location.reload())
+      return
+    }
+    const transitioned=state!==next
+    state=next
+    if(store.memory&&!compare)$('warning').textContent='이 기기에는 진행 상황이 저장되지 않습니다.'
+    if(event==='choice_commit')track(event,m,state,extra)
+    render()
+    if(event&&event!=='choice_commit')track(event,m,state,extra)
+    if(state.completed&&transitioned)track('ending_reached',m,state)
+    if(event==='choice_commit'||event==='replay_start')setTimeout(()=>{busy=false},250)
+    else busy=false
+  }
+  function render(){
+    stopReading?.()
+    if(compare)comparison()
+    const s=state,scene=scenes[s.nodeId],node=g.nodes[s.nodeId]
+    if(episode&&!store.memory)try{
+      const keys=s.completed?[...historyKeys,s.endingId]:historyKeys
+      localStorage.setItem(trailKey(),JSON.stringify(keys))
+    }catch{}
+    body.replaceChildren();actions.replaceChildren()
+    $('clues').textContent=showChapters?'회차 목록':'단서함 '+s.flags.length
+    put(body,'small',scene.time+'  /  '+(episode?'1부':m.genre))
+    const heading=put(body,'h1',scene.title)
+    heading.tabIndex=-1
+    if(!s.seq&&!episode){
+      const picture=put(body,'picture','',entry.portrait?'dual-cover':'')
+      if(entry.portrait){
+        const source=put(picture,'source','')
+        source.media='(max-width: 600px) and (orientation: portrait)'
+        source.srcset=dir+entry.portrait
+      }
+      const cover=put(picture,'img','')
+      if(!entry.portrait&&serial)cover.className='pilot-cover'
+      else if(!entry.portrait)cover.style.aspectRatio='auto 16/9'
+      cover.src=dir+m.cover
+      cover.alt=m.title+' 표지'
+      put(body,'small',m.contentNotice)
+    }
+    for(const block of visible(scene,s.flags)){
+      const el=put(body,'div',block.type==='chat'?'작품 속 메신저\n'+block.text:block.type==='image'?'':block.text,block.type)
+      if(block.type==='image'){const img=put(el,'img','');img.alt=block.text;img.src=dir+block.src}
+      if(block.type==='audio'){const audio=put(el,'audio','');audio.controls=true;audio.preload='none';audio.src=dir+block.src}
+    }
+    if(entry.requests&&!compare){
+      const last=body.lastElementChild
+      import('./demand.mjs').then(({recordReading})=>{
+        if(last.isConnected)stopReading=recordReading(entry,episode,s.completed,Boolean(s.parentRunId),last)
+      }).catch(()=>{})
+    }
+    if(!s.completed){
+      if(node.choices)put(actions,'small','선택 '+(choices(s).length+1))
+      for(const c of node.choices||[{id:'continue',label:'계속'}]){
+        button(c.label,()=>{
+          if(busy||s!==state)return
+          const next=advance(story,s,{from:s.nodeId,seq:s.seq,choiceId:c.id})
+          commit(next,node.choices?'choice_commit':null,{choiceId:c.id})
+        })
+      }
+    }else if(episode){
+      put(actions,'h2',episode+'화 끝')
+      if(chapters[episode])put(actions,'a',(episode+1)+'화 읽기 · '+chapters[episode].title,'episode-link').href=chapterUrl(episode+1,[...historyKeys,s.endingId])
+      else if(entry.requests&&episode%5===0){
+        const panel=put(actions,'div','연재 요청 확인 중…')
+        import('./demand.mjs').then(({showRequest})=>showRequest(panel,entry))
+          .catch(()=>{panel.textContent='요청 현황을 불러오지 못했습니다. 새로고침해 주세요.'})
+      }else put(actions,'small','다음 화 준비 중')
+      const other=g.nodes.bus.choices.find(c=>c.to!==s.nodeId)
+      button('다른 선택 · '+other.label,()=>restart([],other.id))
+      button(episode+'화 다시 읽기',()=>restart())
+      if(episode>1)put(actions,'a',(episode-1)+'화로 돌아가기').href=chapterUrl(episode-1)
+      put(actions,'a','프롤로그로 돌아가기').href='?id='+id+'&v='+entry.version
+    }else{
+      if(serial&&!compare){
+        const next=put(actions,'a','1화 읽기 · '+chapters[0].title,'episode-link')
+        next.href='?id='+id+'&v='+entry.version+'&episode=1&from='+s.endingId
+      }
+      put(actions,'h2',(compare?'시독 중 발견한 결말 ':serial?'프롤로그에서 발견한 결말 ':'이 기기에서 발견한 결말 ')+store.found.size+' / '+count)
+      put(actions,'small',[...store.found].map(k=>g.nodes[k].ending).join(' · '))
+      const history=choices(s)
+      for(const [index,a] of history.entries()){
+        const other=g.nodes[a.from].choices.find(c=>c.id!==a.choiceId&&c.teaser&&paths.some(path=>
+          path.choices[index]===c.id&&history.slice(0,index).every((h,j)=>path.choices[j]===h.choiceId)&&!store.found.has(path.ending)))
+        if(other){
+          put(actions,'p',other.teaser,'unread')
+          button('다른 길로 · '+other.label,()=>{
+            if(!busy&&state===s)restart(s.log.slice(0,a.seq),other.id)
+          })
+          break
+        }
+      }
+      put(actions,'p',s.flags.map(f=>m.clues[f]).join('\n'))
+      const list=put(actions,'ol','')
+      for(const a of history)put(list,'li',a.label)
+      const d=put(actions,'details','')
+      put(d,'summary','선택과 결과 해설')
+      for(const a of choices(s))put(d,'p',a.label+' → '+scenes[a.target].title)
+      put(d,'p',visible(scene,s.flags).filter(b=>b.type!=='paragraph').map(b=>b.text).join('\n'))
+      button('처음부터 다시',()=>restart())
+      button('선택 지점에서 다시',()=>{
+        const p=panel('돌아갈 선택')
+        for(const a of choices(s))button(scenes[a.from].title+' · '+a.label,()=>{dialog.close();restart(s.log.slice(0,a.seq))},p)
+      })
+      if(!compare)button('작품 공유',async()=>{
+        const url=new URL('./?id='+id,location.href).href
+        let result='cancel'
+        try{
+          if(navigator.share)await navigator.share({title:m.title,text:m.question,url})
+          else{await navigator.clipboard.writeText(url);$('warning').textContent='시작 주소를 복사했습니다.'}
+          result='success'
+        }catch(e){if(e.name!=='AbortError')put(actions,'p',url)}
+        track('share_action',m,state,{result})
+      })
+      put(actions,'a','다른 사건 읽기').href='../#cases'
+      put(actions,'a','기존 연재 둘러보기').href='../#editorial'
+    }
+    if(compare)put(actions,'a','본편으로 돌아가기').href='?id=hunter'
+    put(actions,'small','스토리천국 · AI 집필 및 편집 · 허구의 사건입니다.')
+    heading.focus({preventScroll:true});scrollTo(0,0)
+  }
+  if(compare)render()
+  else if(store.damaged||store.older){
+    body.textContent=store.damaged?'저장 기록 일부를 읽을 수 없습니다. 원래 기록을 보존합니다.':'이전 판의 기록이 있습니다. 이 판을 새로 시작할까요?'
+    if(store.damaged)button('마지막 정상 지점에서 계속',()=>commit(state))
+    button('새로 시작',()=>commit(store.create(),'story_start'))
+  }else if(store.resumed){render();await restore()}
+  else await commit(state,'story_start',{source:document.referrer.startsWith(location.origin+'/')?'shelf':'direct'})
+}
+start().catch(()=>{body.textContent='이 판을 열 수 없습니다. 서재에서 이용 가능한 사건을 확인해주세요.';put(actions,'a','서재로').href='../'})

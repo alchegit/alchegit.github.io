@@ -1,0 +1,186 @@
+import {createTrial} from '../tools/story/demand-trial.mjs'
+import {readFileSync} from 'node:fs'
+import assert from 'node:assert/strict'
+import {interactiveBooks,prepareChapter,submitChapter} from '../workers/storyheaven-codex-review-worker/src/interactive.mjs'
+import {chromium} from 'playwright'
+import {stageBatch} from '../tools/story/stage-batch.mjs'
+import {mkdtempSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import path from 'node:path'
+const {db,service}=createTrial()
+const id='hunter',released=15
+assert.equal((await interactiveBooks('storyheaven/play')).filter(b=>b.released===5).length,2)
+let reports=0
+await submitChapter(async()=>{if(!reports++)throw Error('fetch failed')},new AbortController().signal)
+assert.equal(reports,2)
+const manage=(action,target)=>service.manage(id,{action,target,released})
+const vote=(name,requested=true,notify=true)=>service.request(id,name,{released,requested,notify})
+assert.equal((await manage('register')).goal,15)
+await assert.rejects(manage('goal',0),/invalid_goal/)
+await assert.rejects(vote(null),/invalid_request/)
+await manage('goal',3)
+await Promise.all(Array.from({length:12},()=>vote('a')))
+assert.equal((await service.list('a'))[0].count,1)
+assert.equal((await vote('a',false)).count,0)
+await vote('a',true,false)
+await vote('b')
+await service.record(id,'b',{episode:15,event:'start'})
+await service.record(id,'b',{episode:15,event:'finish',seconds:82})
+await service.record(id,'b',{episode:15,event:'replay'})
+const [stats]=await service.metrics(id,released)
+assert.equal(stats.READERS,1)
+assert.equal(stats.FINISHED,1)
+assert.equal(stats.SUPPORTERS,1)
+assert.equal(stats.REPLAYS,1)
+assert.equal(stats.SECONDS,82)
+const last=await Promise.allSettled([vote('c'),vote('d')])
+assert.equal(last.filter(x=>x.status==='fulfilled').length,1)
+assert.equal((await service.list())[0].phase,'queued')
+assert.equal((await vote('c')).count,3)
+await assert.rejects(vote('a',false),/round_closed/)
+await manage('pause')
+assert.equal(await service.claim(),null)
+await manage('resume')
+const [job,duplicate]=await Promise.all([service.claim(),service.claim()])
+assert.equal((await service.heartbeat(job)).renewed,true)
+assert.equal(duplicate,null)
+await manage('pause')
+await assert.rejects(service.heartbeat(job),/lease_mismatch/)
+await assert.rejects(service.finish({...job,reason:'stopped'}),/claim_expired/)
+await manage('resume')
+db.exec("update storyheaven_serial_runtime set paused='Y'")
+await assert.rejects(service.claim(),/serial_system_paused/)
+db.exec("update storyheaven_serial_runtime set paused='N'")
+const expired=await service.claim()
+await service.interrupt()
+await assert.rejects(service.finish({...expired,reason:'stale'}),/claim_expired/)
+const timedOut=await service.claim()
+db.exec("update sh_story_rounds set lease_until=1")
+const renewed=await service.claim()
+await assert.rejects(service.finish({...timedOut,reason:'stale'}),/claim_expired/)
+await service.finish({...renewed,reason:'connection failed'})
+assert.equal((await service.list(null,true))[0].reason,'connection failed')
+await manage('resume')
+for(let n=16;n<=20;n++){
+  const next=await service.claim()
+  assert.equal(next.parts,n-16)
+  const part=JSON.parse(readFileSync('storyheaven/play/hunter/v1/episode-13.json'))
+  const parts=await service.drafts(id,released)
+  const model=await prepareChapter('storyheaven/play',{job:next,parts})
+  await assert.rejects(service.finish({...next,part}),/invalid_title/)
+  part.title=n+'화. 테스트'
+  assert.throws(()=>model.validate(part))
+  const get=no=>no>released?parts[no-released-1]:JSON.parse(readFileSync('storyheaven/play/hunter/v1/episode-'+no+'.json'))
+  const link=(prior,value)=>Object.fromEntries(Object.keys(get(prior).routes).map((key,i)=>[key,Object.values(value)[i]]))
+  part.previous=link(n-1,part.previous)
+  part.clueFrom=n-3
+  part.clue=link(n-3,part.clue)
+  assert.deepEqual(model.schema.properties.previous.required,Object.keys(part.previous))
+  assert.throws(()=>model.validate({...part,time:'  '}),/invalid_continuity/)
+  assert.throws(()=>model.validate({...part,routes:{}}),/invalid_routes/)
+  await service.finish({...next,part:model.validate(part)})
+}
+const reviewed=await service.drafts(id,released)
+assert.equal(reviewed.length,5)
+const dest=path.join(mkdtempSync(path.join(tmpdir(),'sh-stage-')),'play')
+assert.throws(()=>stageBatch('storyheaven/play',id,reviewed.slice(1),dest),/five_parts_required/)
+assert.equal(stageBatch('storyheaven/play',id,reviewed,dest).episodeCount,20)
+assert.equal(JSON.parse(readFileSync(path.join(dest,'hunter/v1/episode-20.json'))).title,'20화. 테스트')
+assert.equal((await service.list())[0].phase,'review')
+assert.equal(await service.claim(),null)
+await assert.rejects(service.manage(id,{released,action:'revise',from:15}),/invalid_episode/)
+const redo=await service.manage(id,{released,action:'revise',from:20})
+assert.equal(redo.parts,4)
+assert.equal(db.prepare('select count(*) n from sh_story_revisions').get().n,1)
+await service.finish({...await service.claim(),part:reviewed[4]})
+const opened=await manage('published')
+assert.equal(opened.released,20)
+assert.equal(opened.count,0)
+assert.equal((await service.list('a')).length,1)
+assert.equal((await service.list('b')).length,2)
+await vote('b',true,false)
+assert.equal((await service.list('b')).length,1)
+await service.request(id,'b',{released:20,requested:true})
+assert.equal((await service.manage(id,{released:20,action:'goal',target:1})).phase,'queued')
+await service.manage(id,{released:20,action:'end'})
+assert.equal(await service.claim(),null)
+console.log('Demand transactions, duplicate requests, queue, pause, lease, review and rollover passed')
+
+db.exec('delete from sh_story_parts;delete from sh_story_requests;delete from sh_story_rounds')
+await manage('register',2)
+const browser=await chromium.launch()
+try{
+  const p=await browser.newPage({viewport:{width:390,height:844}})
+  p.setDefaultTimeout(4000)
+  const root='http://127.0.0.1:4173/storyheaven/play/?id=hunter&episode=15'
+  await p.addInitScript(()=>{
+    const session={user:{id:'reader'},access_token:'test-only'}
+    window.supabase={createClient:()=>({auth:{getSession:async()=>({data:{session}}),onAuthStateChange(){}}})}
+  })
+  const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization,content-type','Access-Control-Allow-Methods':'POST,GET,OPTIONS'}
+  let offline=false
+  await p.route('https://**/*',async route=>{
+    const req=route.request()
+    if(req.method()==='OPTIONS')return route.fulfill({headers,status:204})
+    if(req.url().endsWith('/profile'))return route.fulfill({headers,json:{profile:{}}})
+    if(offline)return route.abort()
+    const user=req.headers().authorization==='Bearer test-only'?'reader':null
+    const json=req.method()==='POST'?await service.request(id,user,req.postDataJSON()):await service.list(user)
+    await route.fulfill({headers,json})
+  })
+  await p.goto(root)
+  await p.getByText('15화 바로 읽기 · 추천 경로').click()
+  assert.equal(await p.locator('#text img').count(),0)
+  await p.locator('#actions>button').first().click()
+  const request=p.getByText('다음 5화 연재 요청하기',{exact:true})
+  await request.click()
+  await p.getByText('1명 / 목표 2명').waitFor()
+  await p.getByText('서재 알림 끄기').click()
+  await p.getByText('서재 알림 받기').waitFor()
+  await p.reload()
+  await p.getByText('연재 요청 취소').click()
+  await p.getByText('0명 / 목표 2명').waitFor()
+  offline=true
+  await request.click()
+  await p.getByRole('button',{name:'다시 확인'}).click({trial:true})
+  offline=false
+  await vote('second')
+  await p.getByRole('button',{name:'다시 확인'}).click()
+  await request.click()
+  await p.getByText('16~20화 · 연재 확정 · 제작 대기').waitFor()
+  assert.equal(await p.getByText('연재 요청 취소').count(),0)
+  await p.locator('.request-panel').scrollIntoViewIfNeeded()
+  await p.screenshot({path:'test-results/reader-demand.png'})
+  await p.evaluate(async rows=>{
+    const {showOperator}=await import('./demand.mjs')
+    await showOperator(document.querySelector('#actions'),async()=>rows)
+  },await service.list(null,true))
+  await p.getByText('제작 중지').waitFor()
+  await p.unroute('https://**/*')
+  await p.route('https://**/*',route=>{
+    const path=new URL(route.request().url()).pathname
+    if(path.endsWith('.js'))return route.abort()
+    const json=path.endsWith('/profile')?{profile:{nickname:'Neo'}}:
+      path.endsWith('/schedules')?{enabled:true,schedules:[],queue:{}}:
+      path.endsWith('/status')?{enabled:true,secondsSincePoll:5,books:[{id,released}]}:
+      path.endsWith('/interactive')?[{id,released,count:3,goal:3,phase:'review',parts:5}]:
+      path.endsWith('/hunter/15')?reviewed:null
+    return json?route.fulfill({headers,json}):route.abort()
+  })
+  await p.goto('http://127.0.0.1:4173/storyheaven/operator/serial/')
+  await p.locator('[data-demand]>summary').click()
+  await p.getByText(/집필 서버 연결됨/).waitFor()
+  await p.locator('.draft-preview summary').click()
+  const selects=p.locator('.draft-preview select')
+  const article=p.locator('.draft-preview article')
+  await article.waitFor()
+  await selects.first().selectOption('4')
+  for(const i of [1,2,3])await selects.nth(i).selectOption({index:1})
+  const shown=await article.innerText()
+  for(const lines of [Object.values(reviewed[4].previous)[1],Object.values(reviewed[4].clue)[1],Object.values(reviewed[4].routes)[1].text])
+    assert.ok(shown.includes(lines[0]))
+  assert.ok(await article.evaluate(el=>el.getBoundingClientRect().right<=innerWidth))
+  await selects.first().scrollIntoViewIfNeeded()
+  await p.screenshot({path:'test-results/demand-preview.png'})
+  console.log('Reader and operator browser flows passed with mock login and transaction service')
+}finally{await browser.close()}

@@ -768,7 +768,7 @@ export function normalizeStoryHeavenSerialWorkerResult(jobTypeValue, value, opti
   return normalizeEditorialReview(source, options);
 }
 
-export function analyzeStoryHeavenSerialDraft(input = {}) {
+export function analyzeStoryHeavenSerialDraft(input = {}, continuity = {}) {
   const title = text(input.title, 120);
   const summary = text(input.summary, 1_000);
   const body = text(input.body, 80_000, { preserveNewlines: true });
@@ -802,6 +802,13 @@ export function analyzeStoryHeavenSerialDraft(input = {}) {
     ));
   }
 
+  const compact = value => value.normalize("NFC").replace(/[\s\p{P}]+/gu, "");
+  for (const prior of continuity?.installments || []) {
+    const ending = compact(prior.endingExcerpt || "");
+    const repeated = paragraphs.filter(p => compact(p).length >= 40 && ending.includes(compact(p)));
+    if (repeated.length) warnings.push(issue("previous_episode_repeat",
+      `이전 원고(${prior.episodeNo}번째)의 문단이 반복됩니다. 의도한 회상인지 확인하세요.`, repeated.slice(0, 2)));
+  }
   const longSentences = sentences
     .map((sentence, index) => ({ index: index + 1, length: [...sentence].length, sentence }))
     .filter((entry) => entry.length > 130);

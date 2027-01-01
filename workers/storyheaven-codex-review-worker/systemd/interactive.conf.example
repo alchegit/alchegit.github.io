@@ -1,0 +1,2 @@
+[Service]
+Environment=STORYHEAVEN_INTERACTIVE_ROOT=/opt/neokim-storyheaven-codex-review-worker/play

@@ -40,6 +40,19 @@
   };
 
   document.addEventListener("DOMContentLoaded", init);
+  let shelfSession;
+  let interactiveShelf;
+  window.addEventListener("story-shelf",event=>{
+    interactiveShelf=event.detail;
+    updateRequests();
+  });
+  function updateRequests(){
+    if(!interactiveShelf)return;
+    const {requests,catalog}=interactiveShelf;
+    const target=document.createElement("div");
+    requests.replaceChildren(target);
+    import("./play/demand.mjs").then(({showShelf})=>showShelf(target,catalog,api)).catch(()=>{});
+  }
 
   async function init() {
     bindUi();
@@ -195,6 +208,10 @@
   }
 
   function renderAccount() {
+    if(shelfSession!==state.session?.user?.id){
+      shelfSession=state.session?.user?.id;
+      updateRequests();
+    }
     const loginButton = document.querySelector("[data-login]");
     const logoutButton = document.querySelector("[data-logout]");
     const nicknameButton = document.querySelector("[data-nickname-button]");
@@ -629,6 +646,14 @@
     card.classList.add("has-no-cover");
     cover.classList.add("is-text-only");
     noCoverState.hidden = false;
+    if (window.storyFeatures?.home && window.storyFeatures.reader) {
+      const title = card.querySelector("h3 [data-story-link]");
+      const hue = [...card.dataset.storyId].reduce((h,c)=>(h*31+c.codePointAt(0))%360,0);
+      noCoverState.style.setProperty("--temporary", "hsl("+hue+" 38% 26%)");
+      noCoverState.querySelector("b").textContent = ["◇","✦","☾","✧"][hue%4];
+      queueMicrotask(()=>{ noCoverState.querySelector("small").textContent = (prologueOnly ? "프롤로그 공개 · " : "") + title.textContent; });
+      return;
+    }
     noCoverState.querySelector("b").textContent = prologueOnly ? "프롤로그 공개" : "표지 준비 중";
     noCoverState.querySelector("small").textContent = prologueOnly ? "본편 연재 전" : "작품 전용 표지 제작 대기";
   }

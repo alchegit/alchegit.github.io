@@ -30,6 +30,7 @@ import {
   createStoryHeavenSerialService
 } from "./serial-service.mjs";
 import { createStoryHeavenCoverService } from "./story-cover.mjs";
+import { demandService } from "./interactive-demand.mjs";
 import { hasCommentProfanity, publicCommentBody, createCommentModerationService } from "./comment-moderation.mjs";
 
 const commentModeration = createCommentModerationService({ withConnection, withTransaction, randomId });
@@ -214,6 +215,11 @@ const storyHeavenSerialService = createStoryHeavenSerialService({
   maxAttempts: config.storyHeavenSerialMaxAttempts
 });
 let storyHeavenSerialEmergencyPaused = (await storyHeavenSerialService.getSystemState()).paused;
+const demand = demandService({
+  withConnection, withTransaction,
+  clob: val => ({val,type:oracledb.CLOB}),
+  paused: () => storyHeavenSerialEmergencyPaused || !config.storyHeavenSerialEngineEnabled
+});
 let storyHeavenSerialPauseRetryTimer = null;
 
 async function processStoryHeavenSerialDue() {
@@ -350,6 +356,53 @@ app.get("/api/webtoon/profile", requireUser, async (req, res, next) => {
     next(error);
   }
 });
+
+const respondDemand = handler => async (req,res,next) => {
+  res.set("Cache-Control","private, no-store");
+  try { res.json(await handler(req)); } catch (error) { next(error); }
+};
+let interactivePoll = {at:0,books:[],issue:null};
+app.get("/api/storyheaven/operator/interactive/status",requireUser,requireAdminAccount,adminRateLimiter,
+  respondDemand(()=>({
+    enabled:config.storyHeavenSerialEngineEnabled && storyHeavenExternalReviewEnabled,
+    paused:storyHeavenSerialEmergencyPaused,
+    secondsSincePoll:interactivePoll.at ? Math.max(0,Math.floor((Date.now()-interactivePoll.at)/1000)) : null,
+    issue:interactivePoll.issue,books:interactivePoll.books
+  })));
+app.get("/api/storyheaven/interactive", optionalUser,
+  respondDemand(req=>demand.list(req.user?.id)));
+app.post("/api/storyheaven/interactive/:id", requireUser, requireJsonBody,
+  respondDemand(req=>demand.request(req.params.id,req.user.id,req.body)));
+app.post("/api/storyheaven/interactive/:id/read", requireUser, requireJsonBody,
+  respondDemand(req=>demand.record(req.params.id,req.user.id,req.body)));
+app.get("/api/storyheaven/operator/interactive/:id/:base/metrics",requireUser,requireAdminAccount,adminRateLimiter,
+  respondDemand(req=>demand.metrics(req.params.id,Number(req.params.base))));
+app.get("/api/storyheaven/operator/interactive",requireUser,requireAdminAccount,adminRateLimiter,
+  respondDemand(()=>demand.list(null,true)));
+app.post("/api/storyheaven/operator/interactive/:id",requireUser,requireAdminAccount,adminRateLimiter,requireJsonBody,
+  respondDemand(req=>demand.manage(req.params.id,req.body)));
+app.get("/api/storyheaven/operator/interactive/:id/:base",requireUser,requireAdminAccount,adminRateLimiter,
+  respondDemand(req=>demand.drafts(req.params.id,Number(req.params.base))));
+app.post("/api/storyheaven/worker/interactive/claim",requireWorker,requireJsonBody,
+  respondDemand(async req=>{
+    interactivePoll={
+      at:Date.now(),issue:req.body?.issue==="catalog_unavailable" ? "catalog_unavailable" : null,
+      books:Array.isArray(req.body?.books) ? req.body.books.filter(b=>typeof b?.id==="string" && Number.isInteger(b.released))
+        .map(({id,released})=>({id,released})) : []
+    };
+    if(interactivePoll.issue || storyHeavenSerialEmergencyPaused || !config.storyHeavenSerialEngineEnabled)
+      return {job:null,parts:[]};
+    const job=await demand.claim();
+    return {job,parts:job?await demand.drafts(job.id,job.released):[]};
+  }));
+app.post("/api/storyheaven/worker/interactive/finish",requireWorker,requireJsonBody,
+  respondDemand(req=>demand.finish(req.body)));
+app.post("/api/storyheaven/worker/interactive/heartbeat",requireWorker,requireJsonBody,
+  respondDemand(async req=>{
+    const result=await demand.heartbeat(req.body);
+    interactivePoll.at=Date.now();
+    return result;
+  }));
 
 app.get("/api/storyheaven/feed", optionalUser, async (req, res, next) => {
   try {
@@ -883,6 +936,7 @@ app.post("/api/storyheaven/operator/serial-engine/system", requireUser, requireA
     if (action !== "pause" && !config.storyHeavenSerialEngineEnabled) throw httpError("serial_engine_disabled", 409);
     if (action === "pause") {
       storyHeavenSerialEmergencyPaused = true;
+      await demand.interrupt().catch(error=>console.warn("[storyheaven] interactive pause",error.code));
       await ensureUserProfile(req.user, req).catch((error) => {
         console.warn("[storyheaven] emergency pause audit profile failed", error?.message || error);
       });

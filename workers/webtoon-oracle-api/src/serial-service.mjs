@@ -2408,7 +2408,7 @@ export function createStoryHeavenSerialService({
     if (job.JOB_TYPE === "build_episode_card") return acceptEpisodeCard(connection, job, result);
     if (job.JOB_TYPE === "revise_episode_card") return acceptEpisodeCard(connection, job, result);
     if (["write_draft", "rewrite_draft", "line_polish"].includes(job.JOB_TYPE)) {
-      return acceptDraft(connection, job, result, job.JOB_TYPE !== "write_draft");
+      return acceptDraft(connection, job, result, job.JOB_TYPE !== "write_draft", payload.continuityContext);
     }
     if (job.JOB_TYPE === "editorial_critique") return acceptEditorialCritique(connection, job, payload);
     return acceptEditorialReview(connection, job, result);
@@ -2946,7 +2946,7 @@ export function createStoryHeavenSerialService({
     );
   }
 
-  async function acceptDraft(connection, job, draft, rewritten) {
+  async function acceptDraft(connection, job, draft, rewritten, continuityContext) {
     const run = await selectOne(connection, `select * from storyheaven_serial_runs where id = :run_id for update`, { run_id: job.RUN_ID });
     const runInput = parseJson(run.INPUT_JSON, {});
     const card = await selectOne(connection,
@@ -2957,7 +2957,7 @@ export function createStoryHeavenSerialService({
     const version = await selectOne(connection,
       `select nvl(max(version_no), 0) + 1 as next_version from storyheaven_serial_drafts where run_id = :run_id`,
       { run_id: job.RUN_ID });
-    const qa = analyzeStoryHeavenSerialDraft(draft);
+    const qa = analyzeStoryHeavenSerialDraft(draft, continuityContext);
     const draftId = randomId();
     await connection.execute(
       `insert into storyheaven_serial_drafts (
@@ -4312,7 +4312,14 @@ export function createStoryHeavenSerialService({
       .find((item) => Number(item.volumeNo) === Number(position.volumeNo)) || null;
     const technique = card?.techniquePlan || {};
     return {
-      policyVersion: "2026-08-30-writing-brief-v1",
+      policyVersion: "2026-12-30-writing-brief-v2",
+      season: {
+        opening: (context.arc?.episodePlan || []).filter(item => item.episodeNo <= 6),
+        ending: context.arc?.endingTruth,
+        nextChoice: (context.arc?.episodePlan || []).find(item => item.episodeNo === episodeNo)?.hook,
+        avoidRepeating: (blueprint.serialMemory?.recentInstallments || []).slice(-3)
+          .map(({episodeMode,cost,relationshipChange})=>({episodeMode,cost,relationshipChange}))
+      },
       installment: installmentMeta(episodeNo),
       narrativeDirection: bible.voiceProfile?.narrativeDirection || concept.narrativeDirection || null,
       tonePlan: card?.tonePlan || technique.tonePlan || null,

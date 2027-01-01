@@ -9,11 +9,11 @@
   <meta name="storyheaven-api-base" content="https://harvard-museum-nails-mission.trycloudflare.com">
   <title>소설 연재 관리 | StoryHeaven</title>
   <link rel="stylesheet" href="../../workspace.css?v=20260809-nav1">
-  <link rel="stylesheet" href="./serial.css?v=20260920-ops3">
+  <link rel="stylesheet" href="./serial.css?v=20270101-demand">
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.110.7"></script>
   <script defer src="../../common.js?v=20261223"></script>
   <script defer src="./genre-catalog.js?v=20260731-genre2"></script>
-  <script defer src="./serial.js?v=20261223"></script>
+  <script defer src="./serial.js?v=20270101-demand"></script>
 </head>
 <body>
   <header class="site-header">
@@ -42,6 +42,10 @@
             <button class="button danger" type="button" data-pause-system>모든 연재 즉시 중지</button>
           </div>
         </section>
+        <details class="serial-band" data-demand>
+          <summary>독자 연재 요청 · 다음 5화</summary>
+          <div data-demand-list aria-live="polite"></div>
+        </details>
         <details class="serial-band serial-create" data-create-panel>
           <summary class="serial-create-summary"><div><p class="eyebrow">NEW SERIAL</p><h2><span class="help-topic"><span>새 작품 시작</span><button class="help-button" type="button" data-help data-help-title="새 작품 시작" data-help-body="새 자동 연재가 필요할 때만 펼치세요. 장르와 제작 방식을 고르면 작품 기획, 설정집, 장기 전개, 회차 원고, 편집 검수를 대기열에서 한 단계씩 처리합니다.&#10;&#10;등록한 뒤의 시작·멈춤·삭제는 아래 가동 설정에서 관리합니다.">?</button></span></h2><p>장르와 첫 제작 방식을 정해 새 작업을 대기열에 추가합니다.</p></div><strong class="serial-create-action">설정 펼치기</strong></summary>
           <form class="schedule-form" data-schedule-form>

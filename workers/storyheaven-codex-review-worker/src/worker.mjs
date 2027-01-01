@@ -1,10 +1,11 @@
 import { spawn } from "node:child_process";
+import { interactiveBooks, prepareChapter, submitChapter } from "./interactive.mjs";
 import crypto from "node:crypto";
 import { hostname } from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { maintainSerialLease } from "./serial-lease.mjs";
-import { mkdir, readFile, unlink } from "node:fs/promises";
+import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import {
   buildModerationPrompt,
@@ -163,12 +164,56 @@ async function tick() {
   }
 }
 
+async function tickInteractive(){
+  const root=process.env.STORYHEAVEN_INTERACTIVE_ROOT
+  if(!root)return false
+  const endpoint="/api/storyheaven/worker/interactive/"
+  let lease
+  const books=await interactiveBooks(root).catch(()=>null)
+  try{lease=await apiRequest(endpoint+"claim",books?.length?{books}:{issue:"catalog_unavailable"})}
+  catch(error){if(error.message.includes("serial_system_paused"))return false;throw error}
+  const job=lease.job
+  if(!job)return false
+  const output=path.join(config.stateDir,"interactive-"+crypto.randomUUID()+".json")
+  const schemaPath=output+".schema.json"
+  const heartbeat=maintainSerialLease({
+    leaseSeconds:900,
+    renew:()=>apiRequest(endpoint+"heartbeat",job).catch(error=>{
+      if(error.message.startsWith("review_api_409_"))return {renewed:false}
+      throw error
+    }),
+    onError:err=>console.warn("Interactive heartbeat",safeErrorCode(err))
+  })
+  try{
+    const {prompt,validate,schema}=await prepareChapter(root,lease)
+    await writeFile(schemaPath,JSON.stringify(schema),{mode:0o600})
+    await runProcess(config.codexBinary,["exec","--ephemeral","--skip-git-repo-check","--model",config.serialWriterModel,"--config",'model_reasoning_effort="'+config.serialReasoningEffort+'"',"--output-schema",schemaPath,"--output-last-message",output,"-"],prompt,config.serialTimeoutMs,heartbeat.signal)
+    const part=validate(JSON.parse(await readFile(output,"utf8")))
+    await submitChapter(()=>apiRequest(endpoint+"finish",{...job,part}),heartbeat.signal)
+  }catch(error){
+    if(heartbeat.signal.aborted||error.message.startsWith("review_api_409_"))return false
+    const reason=error.message==="catalog_mismatch"?"워커의 공개 회차와 서버 기준이 다릅니다. 작품 폴더를 갱신하세요.":
+      error.message==="codex_rate_limited"?"AI 사용 한도에 도달했습니다. 한도가 복구된 뒤 이어서 제작하세요.":
+      error.message==="codex_auth_required"?"집필 서버에서 AI 계정에 다시 로그인한 뒤 이어서 제작하세요.":
+      error.message==="codex_review_timeout"?"집필 제한 시간이 지났습니다. 마지막 저장 회차부터 이어서 제작하세요.":
+      error.message==="invalid_length"?"이번 회차 분량이 기준을 벗어났습니다. 이어서 제작하면 해당 회차부터 다시 씁니다.":
+      /invalid_|repeated_|SyntaxError/.test(error.message+" "+error.name)?"원고 형식·선택 연결·분량을 확인한 뒤 다시 제작하세요.":"집필 연결 또는 모델 실행을 확인한 뒤 재개하세요."
+    await apiRequest(endpoint+"finish",{...job,reason}).catch(()=>{})
+    console.warn("Interactive generation",safeErrorCode(error))
+  }finally{
+    await heartbeat.stop()
+    await unlink(schemaPath).catch(()=>{})
+    await unlink(output).catch(()=>{})
+  }
+  return true
+}
+
 async function tickSerial() {
   const lease = await apiRequest("/api/storyheaven/worker/serial-engine/claim", {
     workerId: config.workerId
   });
   const job = lease.job;
-  if (!job) return false;
+  if (!job) return tickInteractive();
   const model = selectSerialModel(job, {
     writerModel: config.serialWriterModel,
     editorModel: config.serialEditorModel,
