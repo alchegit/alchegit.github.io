@@ -1,9 +1,10 @@
 import {advance,validate,visible,parseData} from './engine.mjs'
-import {book,slot,episodeId,readingUrl,rememberReading,specialProgress,specialKey} from './storage.mjs'
+import {book,slot,episodeId,readingUrl,rememberPath,rememberReading,specialKey} from './storage.mjs'
 import {track as logEvent} from './events.mjs'
 import {extendBooks,publicData} from './publications.mjs'
-import {alternative,completedRoutes,decisionText,routeText,take,unseenChoices} from './branches.mjs'
+import {alternative,completedRoutes,episodeStory,take,unseenChoices} from './branches.mjs'
 import {extras,hints} from './afterwords.mjs'
+import {drawMap} from './choice-map.mjs'
 const $=id=>document.getElementById(id), body=$('text'), actions=$('actions'),dialog=document.querySelector('dialog')
 function put(root,tag,text,cls=''){
   const node=document.createElement(tag)
@@ -61,18 +62,20 @@ async function start(){
   const chapterUrl=(n,keys=historyKeys)=>readingUrl(entry,n,origin,keys)
   const chapterId=n=>episodeId(id,n,origin,historyKeys,chapters)
   const trailKey=()=>slot(prologue.meta)+':trail:'+origin
+  async function loadChapter(n){
+    if(!chapters[n-1].published)return get(dir+'episode-'+n+'.json')
+    const data=await publicData('/'+id+'/episodes/'+n)
+    if(!data?.title?.startsWith(n+'화. '))throw Error('invalid_episode')
+    return data
+  }
   if(episode){
-    if(chapters[episode-1].published){
-      try{
-        chapter=await publicData('/'+id+'/episodes/'+episode)
-        if(!chapter?.title?.startsWith(episode+'화. '))throw Error()
-      }catch{
-        body.textContent=episode+'화 원고를 불러오지 못했습니다. 선택 기록은 유지됩니다.'
-        button('다시 확인',()=>location.reload())
-        put(actions,'a','회차 목록').href=dir
-        return
-      }
-    }else chapter=await get(dir+'episode-'+episode+'.json')
+    try{chapter=await loadChapter(episode)}
+    catch{
+      body.textContent=episode+'화 원고를 불러오지 못했습니다. 선택 기록은 유지됩니다.'
+      button('다시 확인',()=>location.reload())
+      put(actions,'a','회차 목록').href=dir
+      return
+    }
     const prior=book(prologue)
     const previous=query.get('from')||(!prior.damaged&&prior.state.endingId)
     origin=prologue.graph.nodes[previous]?.ending?previous:'new'
@@ -105,52 +108,11 @@ async function start(){
       }
       historyKeys.push(outcome)
     }
-    const scene=(title,lines)=>({title,time:chapter.time,blocks:lines.map(text=>({type:'paragraph',text}))})
-    const routes=Object.entries(chapter.routes)
-    const storyId=chapterId(episode)
-    progress=specialProgress(entry,episode,origin,historyKeys,chapter.special)
-    if(progress.length&&Object.hasOwn(chapter.routes,chapter.special.continuesAs)){
-      const savedKey=slot({storyId,version:entry.version})
-      let alreadyChosen=false
-      try{alreadyChosen=JSON.parse(localStorage.getItem(savedKey))?.endingId==='hidden'}catch{}
-      if(progress.every(r=>r.met)||alreadyChosen){
-        special=chapter.special
-        routes.push(['hidden',special])
-      }
-    }
-    const choices=routes.map(([key,route])=>({id:'take_'+key,label:route.label,to:key,set:[],...(route.teaser?{teaser:route.teaser}:{})}))
-    const [via,second]=historyKeys
-    const clueKey=chapter.clueFrom===0?origin:historyKeys[chapter.clueFrom-1]
-    const bond=chapter.relationship
-    const decision=bond?decisionText(chapter,historyKeys[bond.firstFrom-1],historyKeys[bond.secondFrom-1]):chapter.decision
-    const lines=chapter.previous&&!chapter.clue
-      ?[...chapter.opening,...chapter.previous[historyKeys.at(-1)??origin],...chapter.turn]
-      :episode>=4
-      ?[...chapter.opening,...chapter.previous[historyKeys.at(-1)],...chapter.turn,...chapter.clue[clueKey],...chapter.bridge,...decision]
-      :episode===3
-      ?[...chapter.opening[second],...chapter.clue[via],...chapter.turn,...chapter.approach[origin],...chapter.bridge,...chapter.decision]
-      :episode===2
-      ?[...chapter.opening[via],...chapter.turn,...chapter.approach[origin],...chapter.bridge,...chapter.clue[via],...chapter.decision]
-      :[...chapter.opening,...chapter.approach[origin],...chapter.turn]
-    const nodes={bus:{choices}},pages={bus:scene(chapter.title,lines)}
-    if(chapter.illustrations||(chapter.illustration&&!routes.some(([,route])=>route.pictureAfter))){
-      const {src,alt}=chapter.illustration??chapter.illustrations[second]
-      pages.bus.blocks.unshift({type:'image',src,text:alt})
-    }
-    if(bond)insertedScene={index:pages.bus.blocks.length-decision.length+bond.after,length:decision.length-chapter.decision.length}
-    if(special)pages.bus.blocks.push({type:'paragraph',text:special.lead})
-    for(const [key,route] of routes){
-      nodes[key]={ending:route.title}
-      const text=routeText(route,historyKeys[chapter.payoffFrom-1])
-      pages[key]=scene(route.title,text)
-      if(route.pictureAfter&&chapter.illustration){
-        const i=text.indexOf(route.pictureAfter)
-        if(i!==-1)pages[key].blocks.splice(i+1,0,{type:'image',src:chapter.illustration.src,text:chapter.illustration.alt})
-      }
-      if(chapter.rescue)pages[key].blocks.unshift(...chapter.rescue[historyKeys.at(-1)].map(text=>({type:'paragraph',text})))
-    }
-    story={meta:{...prologue.meta,storyId,clues:{},required:{},exclusive:[]},
-      graph:{schemaVersion:1,storyId,version:entry.version,start:'bus',flags:[],nodes},scenes:pages}
+    const assembled=episodeStory(entry,prologue,episode,origin,historyKeys,chapter)
+    story=assembled.story
+    special=assembled.special
+    progress=assembled.progress
+    insertedScene=assembled.insertedScene
     // Preserve the OAuth callback until Supabase initializes.
     if(!location.hash&&!query.has('code'))history.replaceState(null,'',chapterUrl(episode))
   }
@@ -260,15 +222,15 @@ async function start(){
   function panel(title){
     const p=$('panel')
     p.replaceChildren()
-    put(p,'h2',title)
-    dialog.showModal()
+    put(p,'h2',title).id='panel-title'
+    if(!dialog.open)dialog.showModal()
     dialog.scrollTop=0
     return p
   }
   let previewEnd
   dialog.addEventListener('close',()=>{
     previewEnd?.disconnect()
-    dialog.classList.remove('side-reader')
+    dialog.classList.remove('side-reader','choice-map')
     $('panel').replaceChildren()
   })
   function sidePanel(label,title){
@@ -368,6 +330,125 @@ async function start(){
       if(block.type==='audio'){const audio=put(el,'audio','');audio.controls=true;audio.src=dir+block.src;audio.preload='none'}
     }
   }
+  function openMap(){
+    if(busy||compare)return
+    const from=episode?origin:state.endingId||'new'
+    const ctx={prologue,entry,episode,origin:from,historyKeys,state,store,continuation,special,open:visit}
+    let canvas
+    function draw(top){
+      previewEnd?.disconnect()
+      dialog.classList.remove('side-reader')
+      dialog.classList.add('choice-map')
+      const p=panel('선택 지도')
+      canvas=drawMap(p,ctx)
+      if(top!==undefined)canvas.scrollTop=top
+    }
+    async function visit(n,log,choiceId,keys=[],unknown=false){
+      const top=canvas.scrollTop
+      const back=()=>draw(top)
+      const current=n===episode
+      const source=canvas
+      const revision=ctx.revision
+      if(source.getAttribute('aria-busy')==='true')return
+      source.setAttribute('aria-busy','true')
+      try{
+        const assembled=current?{story,special}:!n?{story:prologue}:
+          episodeStory(entry,prologue,n,from,keys,await loadChapter(n))
+        if(!source.isConnected||!dialog.open||revision!==ctx.revision)return
+        const target=assembled.story
+        const history=current?store:book(target)
+        const all=current?paths:validate(target)
+        const fork=history.create(log,state.runId)
+        const point=choiceId&&!unknown?take(target,fork,choiceId):fork
+        if(history.damaged||fork.seq!==log.length||choiceId&&!unknown&&point===fork)throw Error('invalid_checkpoint')
+        dialog.classList.remove('choice-map')
+        const show=(s,previous)=>{
+          previewEnd?.disconnect()
+          const scene=target.scenes[s.nodeId]
+          const {p,article}=sidePanel('선택 지도 · '+(n?n+'화':serial?'프롤로그':'단편'),scene.title)
+          const returnButton=button('지도로 돌아가기',back,p)
+          p.prepend(returnButton)
+          returnButton.className='map-back'
+          writeScene(article,scene,s)
+          let focusChoice
+          if(!s.completed){
+            for(const c of target.graph.nodes[s.nodeId].choices||[{id:'continue',label:'계속'}]){
+              const route=button(c.label,()=>{
+                const scroll=dialog.scrollTop
+                show(take(target,s,c.id),()=>{show(s,previous);dialog.scrollTop=scroll})
+              },p)
+              if(unknown&&s===fork&&c.id===choiceId){
+                focusChoice=route
+                route.className='map-suggested'
+                route.textContent='미발견 · '+c.label
+              }
+            }
+          }else{
+            const end=put(article,'span','','reading-end')
+            if(typeof IntersectionObserver==='function'){
+              previewEnd=new IntersectionObserver(entries=>{
+                if(!end.isConnected||!dialog.open||document.hidden||!entries.some(e=>e.isIntersecting))return
+                previewEnd.disconnect()
+                history.discover(s.endingId)
+                if(!n&&!history.memory)rememberPath(target.meta,s)
+                if(current){
+                  finishEnding(s.endingId)
+                  refreshPaths()
+                }else if(assembled.special&&s.endingId==='hidden'){
+                  try{localStorage.setItem(specialKey(entry,n),'1')}catch{}
+                }else completedRoutes(entry,n,new Set(all.map(path=>path.ending))).mark(s.endingId)
+              },{root:dialog})
+              previewEnd.observe(end)
+            }
+          }
+          const apply=button(s.completed?'이 길로 이어 읽기':'이 지점부터 다시 읽기',async()=>{
+            if(busy||apply.disabled)return
+            apply.disabled=true
+            if(current){
+              dialog.close()
+              await commit(s,'replay_start',{mode:'branch'})
+              return
+            }
+            if(history.memory){
+              put(p,'small','이 기기에서는 저장할 수 없습니다. 이 창에서 계속 읽어 주세요.')
+              return
+            }
+            const next=s.endingId==='hidden'&&assembled.special?{...s,continuation:assembled.special.continuesAs}:s
+            const save=()=>apply.isConnected&&dialog.open&&history.save(next)
+            let saved
+            try{saved=navigator.locks?await navigator.locks.request('story-'+id,save):save()}
+            catch{saved=save()}
+            if(!saved||history.memory){
+              put(p,'small',saved?'저장 공간이 부족합니다.':'다른 탭에서 진행 기록이 바뀌었습니다. 지도를 다시 열어 주세요.')
+              return
+            }
+            location.assign(readingUrl(entry,n,from,keys))
+          },p)
+          apply.className='map-adopt'
+          if(previous)button('이전 장면',previous,p)
+          dialog.scrollTop=0
+          if(focusChoice){
+            focusChoice.focus({preventScroll:true})
+            dialog.scrollTop=Math.max(0,focusChoice.getBoundingClientRect().top-dialog.getBoundingClientRect().top-dialog.clientHeight*.55)
+          }else returnButton.focus({preventScroll:true})
+        }
+        show(point,point!==fork?()=>show(fork):null)
+      }catch{
+        if(!source.isConnected||!dialog.open||revision!==ctx.revision)return
+        source.removeAttribute('aria-busy')
+        const status=source.querySelector('.map-status')||put(source,'p','','map-status')
+        status.textContent='이 장면을 열지 못했습니다. 원래 기록은 그대로입니다.'
+        status.setAttribute('role','alert')
+        source.prepend(status)
+        source.scrollTop=0
+      }
+    }
+    draw()
+    if(update)update.then(()=>{
+      if(canvas.isConnected&&dialog.open&&ctx.view==='serial'&&ctx.size!==chapters.length)draw(canvas.scrollTop)
+    })
+  }
+  $('map').onclick=openMap
   function explore(fork,choice,back){
     previewEnd?.disconnect()
     const alt=take(story,fork,choice.id)
@@ -394,6 +475,7 @@ async function start(){
         if(document.hidden||!dialog.open||!end.isConnected)return
         previewEnd?.disconnect()
         store.discover(alt.endingId)
+        if(!episode&&!store.memory)rememberPath(m,alt)
         finishEnding(alt.endingId)
         refreshPaths()
         if(extra&&routesRead.finished.size>=2)bonus(unlock)
@@ -570,6 +652,7 @@ async function start(){
       localStorage.setItem(trailKey(),JSON.stringify(keys))
     }catch{}
     body.replaceChildren();actions.replaceChildren()
+    $('map').hidden=compare
     $('clues').textContent=showChapters?'회차 목록':'단서함 '+s.flags.length
     put(body,'small',scene.time+'  /  '+(special&&s.endingId==='hidden'?'특별 결말':episode?'1부':m.genre))
     const heading=put(body,'h1',scene.title)

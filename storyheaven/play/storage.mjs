@@ -46,12 +46,29 @@ export function rememberReading(item,episode,origin,keys,state,continuation=stat
   }
 }
 
-function stateFor(item,{episode,origin,keys}){
+export function stateFor(item,{episode,origin,keys}){
   if(!Number.isInteger(episode)||episode<0||episode>(item.episodeCount||0))return
   if(!episode)return stored(slot(item))
   if(!validOrigin(origin)||!Array.isArray(keys)||keys.length!==episode-1||
     !keys.every((key,i)=>typeof key==='string'&&Object.hasOwn(item.chapters[i].choices,key)))return
   return stored(slot({...item,storyId:episodeId(item.storyId,episode,origin,keys,item.chapters)}))
+}
+
+// Conditional endings can be reached by several different choice sequences.
+// Only record choices, not manuscript text, and never overwrite the active run.
+export function rememberPath(meta,state){
+  if(!state.completed)return
+  const path=state.log.filter(a=>a.choiceId!=='continue').map(a=>a.choiceId)
+  try{localStorage.setItem(slot(meta)+':path:'+JSON.stringify(path),'1')}catch{}
+}
+export function discoveredPaths(meta,paths,found){
+  const counts=new Map()
+  for(const {ending} of paths)counts.set(ending,(counts.get(ending)||0)+1)
+  return paths.filter(({ending,choices})=>{
+    if(!found.has(ending))return false
+    if(counts.get(ending)===1)return true
+    try{return localStorage.getItem(slot(meta)+':path:'+JSON.stringify(choices))==='1'}catch{return false}
+  })
 }
 
 // A path in a shared URL isn't evidence that a reader made those choices.
@@ -158,7 +175,10 @@ export function book(story,preview=false){
       localStorage.setItem(key,value)
       last=value
     }catch{memory=true}
-    if(next.completed)discover(next.endingId)
+    if(next.completed){
+      discover(next.endingId)
+      if(!memory)rememberPath(meta,next)
+    }
     return true
   }
   return {state,create,damaged,older,save,found,discover,resumed:last!==null,get memory(){return memory}}
