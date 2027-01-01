@@ -2,7 +2,7 @@ import {advance,validate,visible,parseData} from './engine.mjs'
 import {book,slot,episodeId,readingUrl,rememberReading} from './storage.mjs'
 import {track as logEvent} from './events.mjs'
 import {extendBooks,publicData} from './publications.mjs'
-import {alternative,completedRoutes,take,unseenChoices} from './branches.mjs'
+import {alternative,completedRoutes,routeText,take,unseenChoices} from './branches.mjs'
 import {extras,hints} from './afterwords.mjs'
 const $=id=>document.getElementById(id), body=$('text'), actions=$('actions'),dialog=document.querySelector('dialog')
 function put(root,tag,text,cls=''){
@@ -124,9 +124,10 @@ async function start(){
     }
     for(const [key,route] of routes){
       nodes[key]={ending:route.title}
-      pages[key]=scene(route.title,route.text)
+      const text=routeText(route,historyKeys[chapter.payoffFrom-1])
+      pages[key]=scene(route.title,text)
       if(route.pictureAfter&&chapter.illustration){
-        const i=route.text.indexOf(route.pictureAfter)
+        const i=text.indexOf(route.pictureAfter)
         if(i!==-1)pages[key].blocks.splice(i+1,0,{type:'image',src:chapter.illustration.src,text:chapter.illustration.alt})
       }
       if(chapter.rescue)pages[key].blocks.unshift(...chapter.rescue[historyKeys.at(-1)].map(text=>({type:'paragraph',text})))
@@ -205,7 +206,8 @@ async function start(){
       const blocks=body.querySelectorAll(':scope > div')
       const index=scrollY<20?-1:Array.from(blocks).findIndex(el=>el.getBoundingClientRect().bottom>90)
       if(index<0){localStorage.removeItem(bookmarkKey);return}
-      localStorage.setItem(bookmarkKey,JSON.stringify({run:state.runId,node:state.nodeId,index,offset:blocks[index].getBoundingClientRect().top}))
+      localStorage.setItem(bookmarkKey,JSON.stringify({run:state.runId,node:state.nodeId,index,offset:blocks[index].getBoundingClientRect().top,
+        payoff:chapter?.payoffFrom}))
     }catch{}
   }
   async function restore(){
@@ -213,7 +215,13 @@ async function start(){
     try{
       const mark=JSON.parse(localStorage.getItem(bookmarkKey))
       if(mark?.run!==current.runId||mark.node!==current.nodeId||!Number.isFinite(mark.offset))return
-      const block=body.querySelectorAll(':scope > div')[mark.index]
+      let index=mark.index
+      // Bookmarks from before this scene was added use the original paragraph order.
+      const oldRoute=chapter?.routes[current.endingId]
+      if(oldRoute?.payoff&&!mark.payoff&&index>=oldRoute.payoffAfter){
+        index+=oldRoute.payoff[historyKeys[chapter.payoffFrom-1]].length
+      }
+      const block=body.querySelectorAll(':scope > div')[index]
       if(!block)return
       await Promise.allSettled([document.fonts.ready,...Array.from(body.querySelectorAll('img'),img=>img.decode())])
       if(current===state&&scrollY<20)scrollBy(0,block.getBoundingClientRect().top-mark.offset)
@@ -384,6 +392,38 @@ async function start(){
     button('원래 장면으로 돌아가기',()=>dialog.close(),p)
     dialog.scrollTop=0
   }
+  function comparePast(route){
+    const n=chapter.payoffFrom
+    const past=chapters[n-1]
+    const original=historyKeys[n-1]
+    const other=Object.keys(past.choices).find(k=>k!==original)
+    const labels={...past.choices}
+    const {p,article}=sidePanel(n+'화 · '+past.title,'그때 다른 선택을 했다면')
+    const tabs=document.createElement('div')
+    tabs.className='past-tabs'
+    tabs.setAttribute('role','group')
+    tabs.setAttribute('aria-label',n+'화의 선택')
+    article.before(tabs)
+    const show=key=>{
+      for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.value===key))
+      article.replaceChildren()
+      put(article,'small',labels[key])
+      put(article,'p',route.text[route.payoffAfter-1],'past-context')
+      for(const line of route.payoff[key])put(article,'div',line,'paragraph')
+      put(article,'p',route.text[route.payoffAfter],'past-context')
+      dialog.scrollTop=0
+    }
+    button('지금 경로',()=>show(original),tabs).value=original
+    button('다른 경로',()=>show(other),tabs).value=other
+    button('본편으로 돌아가기',()=>dialog.close(),p)
+    show(other)
+    // Older static manifests contain result titles, not the wording of the choice.
+    if(!past.published)get(dir+'episode-'+n+'.json').then(source=>{
+      if(!article.isConnected)return
+      for(const key of [original,other])labels[key]=source.routes[key].label
+      article.querySelector('small').textContent=labels[tabs.querySelector('[aria-pressed=true]').value]
+    }).catch(()=>{})
+  }
   function refreshPaths(){
     const section=actions.querySelector('.paths')
     if(!section)return
@@ -402,6 +442,10 @@ async function start(){
       put(section,'small',(suggestion?'아직 보지 않은 길':'다시 만나는 길')+(episode?' · '+store.found.size+' / '+count:''))
       if(lead)put(section,'p',lead,'unread')
       button('다른 선택 · '+choice.label,()=>explore(suggestion?.fork||store.create(state.log.slice(0,first.seq),state.runId),choice),section)
+    }
+    const route=chapter?.routes[state.endingId]
+    if(route?.payoff){
+      button(chapter.payoffFrom+'화에서 다른 선택을 했다면',()=>comparePast(route),section).className='past-choice'
     }
     bonus(section)
   }

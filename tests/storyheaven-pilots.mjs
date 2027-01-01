@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import {chromium} from 'playwright'
 import {parseData,validate} from '../storyheaven/play/engine.mjs'
 import {episodeId} from '../storyheaven/play/storage.mjs'
+import {routeText} from '../storyheaven/play/branches.mjs'
 import {createTrial} from '../tools/story/demand-trial.mjs'
 import {prepareChapter} from '../workers/storyheaven-codex-review-worker/src/interactive.mjs'
 
@@ -30,7 +31,7 @@ for(const book of books){
       const text=[...ep.opening,...ep.previous[path.at(-1)],...ep.turn]
       if(ep.clue)text.push(...ep.clue[path[ep.clueFrom]],...ep.bridge,...ep.decision)
       return Object.entries(ep.routes).map(([key,r])=>{
-        const lines=[...text,...r.text]
+        const lines=[...text,...routeText(r,path[ep.payoffFrom])]
         assert.ok(lines.every(line=>typeof line==='string'&&line.trim()))
         assert.ok(lines.join('').length>750)
         return [...path,key]

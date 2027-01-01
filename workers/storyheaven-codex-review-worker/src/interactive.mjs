@@ -52,6 +52,18 @@ export async function prepareChapter(root,{job,parts,previous:published}){
   const clueKeys=Object.keys(earlier.routes)
   const main=sections=>Object.fromEntries(sections.map(k=>[k,['문단']]))
   const shape={title:n+'화. 제목',time:'시점',clueFrom,opening:['도입'],previous:main(priorKeys),turn:['사건'],clue:main(clueKeys),bridge:['전환'],decision:['선택 직전'],routes:{first:{title:'결과 제목',label:'행동',teaser:'이쪽에서만 볼 수 있는 장면의 단서',text:['결과']},second:{title:'다른 결과 제목',label:'다른 행동',teaser:'반대편만의 장면 단서',text:['결과']}}}
+  // Both sources are in the last approved five chapters, including after a restart.
+  const payoffFrom=parts.length===1?n-5:parts.length===4?n-9:null
+  const source=payoffFrom?await part(payoffFrom):null
+  const payoffKeys=source?Object.keys(source.routes):[]
+  if(source){
+    shape.payoffFrom=payoffFrom
+    for(const route of Object.values(shape.routes)){
+      route.text=['이번 행동의 첫 문단','과거 선택의 결과 직후부터 결말까지']
+      route.payoffAfter=1
+      route.payoff=main(payoffKeys)
+    }
+  }
   const brief=book.nextBrief||''
   // A five-episode arc can start in different places. Keep both entrances in scope
   // even once the previous chapter and the three-episode callback have moved on.
@@ -64,7 +76,16 @@ export async function prepareChapter(root,{job,parts,previous:published}){
     'opening은 두 경로 모두에 맞는 도입만 쓴다. 직전 선택에서 장소·시각·동행인이 달라졌다면 previous에서 각각의 목적을 먼저 이루고 공통 장면까지 이동하는 이유를 보여 준다. 순간이동, 꿈으로 무효화, 다른 선택까지 해 버린 것으로 처리하지 않는다.',
     'entrances는 직전 묶음의 서로 다른 두 결말이다. 이번 화가 그 선택을 직접 참조하지 않는다면 두 경로의 공통 사실만 확정한다. clue는 '+clueFrom+'화의 해당 행동 덕분에 지금 얻는 구체적인 도움이나 대가로 쓴다. 선택 전 독자가 예상할 수 있는 단서를 넣고, 반전은 이미 보여 준 단서를 이용한다.',
     '한 경로 4000~6500자 권장. 이번 묶음은 '+(released+1)+'~'+(released+5)+'화. 마지막 편에서는 주된 사건을 해결한다. 검수하고 완성한 JSON만 반환한다.',
-    JSON.stringify({shape,title:book.title,teaser:book.teaser,genre:book.genre,brief,chapters:[...book.chapters.map(c=>c.title),...parts.map(c=>c.title)],entrances,earlier:earlier.routes,previous})
+    ...(source?[
+      '이번 화는 '+payoffFrom+'화의 선택이 이번 선택과 만나 결과가 바뀐다. historySource에는 당시 선택과 실제 장면이 있다. 이전 원고에 포함된 payoff는 조건부 장면이므로 공통 사실로 간주하지 않는다.',
+      '각 route에서 text의 첫 문단은 지금 고른 행동이다. 바로 뒤에 payoff에서 과거 선택 키에 해당하는 문단들만 끼워 읽고 text의 둘째 문단부터 이어진다. payoffAfter는 1이다. 두 선택마다 두 종류씩 총 네 장면을 서로 다르게 쓴다. 각 장면 2~6문단으로 짧게 쓴다.',
+      '당시 실제로 얻은 물건, 상대가 배운 요령, 지킨 약속을 지금 위기의 결정적 행동으로 돌려준다. 한 길은 도움, 다른 길은 예상 밖의 대가나 새로운 해결책도 좋다. 요약·회차 번호·점수 언급 금지. 공통 부분과 teaser에 특정 과거 경로의 사실을 누설하지 않는다. 각 갈래 뒤의 다음 문단은 둘 다 성립해야 한다.'
+    ]:[]),
+    JSON.stringify({shape,title:book.title,teaser:book.teaser,genre:book.genre,brief,chapters:[...book.chapters.map(c=>c.title),...parts.map(c=>c.title)],entrances,earlier:earlier.routes,previous,
+      historySource:source?Object.fromEntries(payoffKeys.map(key=>{
+        const {label,text}=source.routes[key]
+        return [key,{label,text}]
+      })):undefined})
   ].join('\n')
   function validate(part){
     const matches=(obj,keys)=>obj&&Object.keys(obj).length===2&&keys.every(k=>Object.hasOwn(obj,k))
@@ -80,9 +101,15 @@ export async function prepareChapter(root,{job,parts,previous:published}){
     if(tail(a)===tail(b)||a.text.at(-1).trim().length>=30&&a.text.at(-1).trim()===b.text.at(-1).trim())throw Error('repeated_route_ending')
     if(![a,b].every(r=>string(r.teaser)&&r.teaser.trim().length<=100&&r.teaser.trim()!==r.label.trim())||
       a.teaser.trim()===b.teaser.trim())throw Error('invalid_route_teaser')
+    if(source){
+      if(part.payoffFrom!==payoffFrom||![a,b].every(r=>r.payoffAfter===1&&r.text.length>=2&&matches(r.payoff,payoffKeys)&&
+        Object.values(r.payoff).every(lines=>paragraphs(lines)&&lines.length>=2)))throw Error('invalid_payoff')
+      const scenes=[a,b].flatMap(r=>Object.values(r.payoff).map(lines=>lines.join('').replace(/\s/g,'')))
+      if(new Set(scenes).size!==4)throw Error('repeated_payoff')
+    }
     if(JSON.stringify(part).length>=100000)throw Error('invalid_length')
-    for(const p of priorKeys)for(const k of clueKeys)for(const r of Object.values(part.routes)){
-      const lines=[...part.opening,...part.previous[p],...part.turn,...part.clue[k],...part.bridge,...part.decision,...r.text]
+    for(const p of priorKeys)for(const k of clueKeys)for(const r of [a,b])for(const memory of source?Object.values(r.payoff):[[]]){
+      const lines=[...part.opening,...part.previous[p],...part.turn,...part.clue[k],...part.bridge,...part.decision,r.text[0],...memory,...r.text.slice(1)]
       if(lines.join('').length<2500||lines.join('').length>14000)throw Error('invalid_length')
       const prose=lines.filter(t=>t.length>45)
       if(new Set(prose).size!==prose.length)throw Error('repeated_paragraphs')

@@ -1,5 +1,6 @@
 import {extendBooks} from './publications.mjs'
 import {readingUrl,recentReading} from './storage.mjs'
+import {routeText} from './branches.mjs'
 
 const url='/api/storyheaven/interactive'
 const states={open:'요청 모집 중',queued:'연재 확정 · 제작 대기',writing:'연재 확정 · 집필 중',review:'공개 전 검수 중',paused:'제작 일시 정지',failed:'제작 재개 준비 중',ended:'완결',published:'공개 완료'}
@@ -209,18 +210,21 @@ function previewDrafts(panel,item,round,parts){
       return label(selection,n+'화에서 한 선택',options)
     }
     const prior=from(number-1,part.previous),clue=from(part.clueFrom,part.clue)
+    const past=part.payoffFrom?from(part.payoffFrom,Object.values(part.routes)[0].payoff):null
     const choice=label(selection,'이번 화의 선택',Object.fromEntries(Object.entries(part.routes).map(([id,r])=>[id,r.label])))
     const article=add(selection,'article','')
     function read(){
       article.replaceChildren()
       const before=[...part.opening,...part.previous[prior.value],...part.turn,...part.clue[clue.value],...part.bridge,...part.decision]
       const route=part.routes[choice.value]
-      add(article,'small',part.time+' · 공백 포함 '+[...before,...route.text].join('').length.toLocaleString('ko-KR')+'자')
+      const result=routeText(route,past?.value)
+      add(article,'small',part.time+' · 공백 포함 '+[...before,...result].join('').length.toLocaleString('ko-KR')+'자')
       if(route.teaser)add(article,'p','이 길의 힌트 · '+route.teaser)
       for(const text of before)add(article,'p',text)
       add(article,'strong',route.label+' → '+route.title)
-      for(const text of route.text)add(article,'p',text)
+      for(const text of result)add(article,'p',text)
     }
+    if(past)past.onchange=read
     prior.onchange=clue.onchange=choice.onchange=read
     read()
   }

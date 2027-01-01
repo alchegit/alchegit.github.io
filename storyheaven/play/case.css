@@ -123,6 +123,11 @@ body.case,.spot {--bg:#101b29;--fg:#fff7ea;--accent:#ff974d;background:var(--bg)
 .case .side-reader article div{display:block}
 .case .side-reader article .paragraph{margin:0 0 1em}
 .case .side-reader article .reading-end{margin:0}
+.case .side-reader .past-tabs{display:flex;gap:0;border-radius:6px;overflow:hidden;border:1px solid var(--accent)}
+.case .side-reader .past-tabs button{flex:1;padding:10px 4px;background:transparent;color:var(--fg);border:none;border-radius:0}
+.case .side-reader .past-tabs button[aria-pressed=true]{color:var(--bg);background:var(--accent)}
+.case .side-reader .past-context{border-left:2px solid var(--accent);padding-left:12px;font-size:.9em}
+.case .paths .past-choice{padding:10px 6px;font-size:16px;border:none;color:var(--accent);text-decoration:underline;text-underline-offset:4px}
 .case .extra-contents{padding-block:12px;border-block:1px solid #78828c;margin:24px 0}
 .case .extra-contents summary{font-size:17px}
 .case .extra-contents p{font:19px/1.9 Batang,serif;word-break:keep-all}

@@ -1,6 +1,16 @@
 import {advance} from './engine.mjs'
 import {slot} from './storage.mjs'
 
+// Insert the consequence into the chosen scene without changing its saved route ID.
+export function routeText(route,prior){
+  if(!route.payoff)return route.text
+  const lines=route.payoff[prior]
+  if(!Array.isArray(lines)||!lines.length)throw Error('missing_payoff')
+  const at=route.payoffAfter
+  if(!Number.isInteger(at)||at<1||at>=route.text.length)throw Error('invalid_payoff_position')
+  return [...route.text.slice(0,at),...lines,...route.text.slice(at)]
+}
+
 // Only the shared prefix is fixed. A final choice may lead to different endings
 // depending on evidence collected much earlier in the story.
 export function unseenChoices(story,paths,state,seen){

@@ -56,14 +56,26 @@ export function checkPart(part,n){
   check(routes.length===2&&routes.every(([id,r])=>/^[a-z][a-z0-9_]{1,24}$/.test(id)&&r&&typeof r.title==='string'&&r.title.trim()&&typeof r.label==='string'&&r.label.trim()&&paragraphs(r.text)),'invalid_routes',400)
   check(routes[0][1].label!==routes[1][1].label&&JSON.stringify(routes[0][1].text)!==JSON.stringify(routes[1][1].text),'duplicate_routes',400)
   for(const [,r] of routes)if(r.teaser!==undefined)check(typeof r.teaser==='string'&&r.teaser.trim()&&r.teaser.trim().length<=100,'invalid_route_teaser',400)
+  if(part.payoffFrom!==undefined||routes.some(([,r])=>r.payoff!==undefined||r.payoffAfter!==undefined)){
+    check(Number.isInteger(part.payoffFrom)&&part.payoffFrom>0&&part.payoffFrom<n-3,'invalid_payoff',400)
+    const variants=new Set()
+    const sourceKeys=Object.keys(routes[0][1].payoff||{})
+    for(const [,r] of routes){
+      check(Number.isInteger(r.payoffAfter)&&r.payoffAfter>=1&&r.payoffAfter<r.text.length&&
+        sourceKeys.length===2&&r.payoff&&Object.keys(r.payoff).length===2&&
+        sourceKeys.every(key=>Object.hasOwn(r.payoff,key)&&paragraphs(r.payoff[key])),'invalid_payoff',400)
+      for(const lines of Object.values(r.payoff))variants.add(lines.join('').replace(/\s/g,''))
+    }
+    check(variants.size===4,'repeated_payoff',400)
+  }
   check(JSON.stringify(part).length<100000,'part_too_large',400)
 }
 
 function publicPart(part){
   const {title,time,clueFrom,opening,previous,turn,clue,bridge,decision}=part
-  const routes=Object.fromEntries(Object.entries(part.routes).map(([key,{label,title,text,teaser}])=>
-    [key,{label,title,text,...(teaser?{teaser}:{} )}]))
-  return {title,time,clueFrom,opening,previous,turn,clue,bridge,decision,routes}
+  const routes=Object.fromEntries(Object.entries(part.routes).map(([key,{label,title,text,teaser,payoffAfter,payoff}])=>
+    [key,{label,title,text,...(teaser?{teaser}:{}),...(payoff?{payoffAfter,payoff}:{})}]))
+  return {title,time,clueFrom,opening,previous,turn,clue,bridge,decision,routes,...(part.payoffFrom?{payoffFrom:part.payoffFrom}:{})}
 }
 function chapterSummary(part,n){
   return {title:part.title.slice((n+'화. ').length).trim(),param:'e'+n,
@@ -122,6 +134,7 @@ export function demandService({withConnection,withTransaction,clob=x=>x,paused=(
       try{
         checkPart(part,n)
         check(part.clueFrom===n-3&&matches(part.previous,n-1)&&matches(part.clue,n-3),'broken_chapter_links')
+        if(part.payoffFrom)check(Object.values(part.routes).every(route=>matches(route.payoff,part.payoffFrom)),'broken_chapter_links')
       }catch(error){
         error.details=[{episode:n}]
         throw error
