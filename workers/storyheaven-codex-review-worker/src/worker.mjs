@@ -58,7 +58,7 @@ const config = {
 };
 config.pollMaxMs = Math.max(config.pollMs, config.pollMaxMs);
 
-const runtime = { stopping: false, wakeSleep: null };
+const runtime = { stopping: false, wakeSleep: null, interactiveStatus: null };
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.once(signal, () => {
     runtime.stopping = true;
@@ -172,6 +172,12 @@ async function tickInteractive(){
   const books=await interactiveBooks(root).catch(()=>null)
   try{lease=await apiRequest(endpoint+"claim",books?.length?{books}:{issue:"catalog_unavailable"})}
   catch(error){if(error.message.includes("serial_system_paused"))return false;throw error}
+  if(!Object.hasOwn(lease,"job")||!Array.isArray(lease.parts))throw Error("interactive_queue_invalid_response")
+  const status=books?.length?"connected books="+books.length:"catalog_unavailable"
+  if(status!==runtime.interactiveStatus){
+    console.log("[storyheaven-review-worker] interactive queue "+status)
+    runtime.interactiveStatus=status
+  }
   const job=lease.job
   if(!job)return false
   const output=path.join(config.stateDir,"interactive-"+crypto.randomUUID()+".json")
