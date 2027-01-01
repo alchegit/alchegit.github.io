@@ -75,6 +75,13 @@ for(let n=16;n<=20;n++){
   part.previous=link(n-1,part.previous)
   part.clueFrom=n-3
   part.clue=link(n-3,part.clue)
+  assert.throws(()=>model.validate(part),/invalid_route_teaser/)
+  const [a,b]=Object.values(part.routes)
+  a.teaser='기관실 문 안쪽에 누군가 내 이름을 새겼다.'
+  b.teaser='빨간 실을 당겼더니 반대쪽에서 대답이 왔다.'
+  const repeated=structuredClone(part)
+  Object.values(repeated.routes)[1].text.push(...a.text.slice(-2))
+  assert.throws(()=>model.validate(repeated),/repeated_route_ending/)
   assert.deepEqual(model.schema.properties.previous.required,Object.keys(part.previous))
   assert.throws(()=>model.validate({...part,time:'  '}),/invalid_continuity/)
   assert.throws(()=>model.validate({...part,routes:{}}),/invalid_routes/)
@@ -118,6 +125,7 @@ assert.equal(publications[0].chapters.length,5)
 assert.ok(!JSON.stringify(publications).includes('opening'))
 const publicEpisode=await service.publishedEpisode(id,16)
 assert.equal(publicEpisode.title,reviewed[0].title)
+assert.equal(Object.values(publicEpisode.routes)[0].teaser,Object.values(reviewed[0].routes)[0].teaser)
 assert.equal((await service.publishedEpisode(id,20)).title,revision.title)
 await assert.rejects(service.publishedEpisode(id,21),/unknown_episode/)
 assert.equal(opened.released,20)

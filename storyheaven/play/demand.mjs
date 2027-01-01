@@ -216,6 +216,7 @@ function previewDrafts(panel,item,round,parts){
       const before=[...part.opening,...part.previous[prior.value],...part.turn,...part.clue[clue.value],...part.bridge,...part.decision]
       const route=part.routes[choice.value]
       add(article,'small',part.time+' · 공백 포함 '+[...before,...route.text].join('').length.toLocaleString('ko-KR')+'자')
+      if(route.teaser)add(article,'p','이 길의 힌트 · '+route.teaser)
       for(const text of before)add(article,'p',text)
       add(article,'strong',route.label+' → '+route.title)
       for(const text of route.text)add(article,'p',text)

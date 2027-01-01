@@ -87,6 +87,7 @@ try{
       await p.reload()
       await p.getByText('연재 요청 취소',{exact:true}).waitFor()
       await p.getByText('다른 선택 · ',{exact:false}).first().click()
+      await p.getByRole('button',{name:'원래 장면으로 돌아가기'}).click()
       await p.getByText('내 요청이 반영됐습니다.').waitFor()
       await p.getByText('프롤로그로 돌아가기').click()
       await p.locator('#actions .episode-link').waitFor()

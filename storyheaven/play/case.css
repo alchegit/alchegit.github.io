@@ -111,8 +111,22 @@ body.case,.spot {--bg:#101b29;--fg:#fff7ea;--accent:#ff974d;background:var(--bg)
 @media(max-width:600px) and (orientation:portrait){
   .case .dual-cover img,.spot .dual-cover .spot-art{aspect-ratio:5/7;object-fit:cover;object-position:50% 45%}
 }
-.case .unread{margin:16px 0 0;padding:18px 0 0;border-top:1px solid #748190;font-weight:700}
-.case .unread+button{background:#ff984e;color:#121b29}
+.case #actions{scroll-margin-top:76px}
+.case .paths{display:grid;gap:12px;border-block:1px solid #78828c;padding:18px 0;margin:8px 0;word-break:keep-all}
+.case .paths:empty,.case .extra-slot:empty{display:none}
+.case .paths .unread{margin:0;font:inherit;font-size:18px;line-height:1.7}
+.case .paths>button{color:var(--fg);border:1px solid var(--accent);background:transparent}
+.case .paths .bonus-link,.case dialog .bonus-link{background:var(--accent);color:var(--bg);border-color:var(--accent)}
+.case dialog.side-reader{width:min(100% - 20px,680px);max-width:unset;max-height:92dvh;overscroll-behavior:contain;padding:0 20px 24px;word-break:keep-all}
+.case .side-reader form{position:sticky;top:0;background:var(--bg);z-index:1;border-bottom:1px solid #78828c;margin-bottom:16px}
+.case .side-reader h2{margin:0 0 12px;font-size:23px}
+.case .side-reader article div{display:block}
+.case .side-reader article .paragraph{margin:0 0 1em}
+.case .side-reader article .reading-end{margin:0}
+.case .extra-contents{padding-block:12px;border-block:1px solid #78828c;margin:24px 0}
+.case .extra-contents summary{font-size:17px}
+.case .extra-contents p{font:19px/1.9 Batang,serif;word-break:keep-all}
+.case:has(dialog.side-reader[open]){overflow:hidden}
 .spot h1{text-wrap:balance}
 .renewed .site-header .solid-button{color:#10202c}
 .renewed .story-cover.is-text-only{height:auto;aspect-ratio:1;overflow:hidden}

@@ -55,12 +55,14 @@ export function checkPart(part,n){
   check(!Object.hasOwn(part.routes||{},'bus'),'reserved_route',400)
   check(routes.length===2&&routes.every(([id,r])=>/^[a-z][a-z0-9_]{1,24}$/.test(id)&&r&&typeof r.title==='string'&&r.title.trim()&&typeof r.label==='string'&&r.label.trim()&&paragraphs(r.text)),'invalid_routes',400)
   check(routes[0][1].label!==routes[1][1].label&&JSON.stringify(routes[0][1].text)!==JSON.stringify(routes[1][1].text),'duplicate_routes',400)
+  for(const [,r] of routes)if(r.teaser!==undefined)check(typeof r.teaser==='string'&&r.teaser.trim()&&r.teaser.trim().length<=100,'invalid_route_teaser',400)
   check(JSON.stringify(part).length<100000,'part_too_large',400)
 }
 
 function publicPart(part){
   const {title,time,clueFrom,opening,previous,turn,clue,bridge,decision}=part
-  const routes=Object.fromEntries(Object.entries(part.routes).map(([key,{label,title,text}])=>[key,{label,title,text}]))
+  const routes=Object.fromEntries(Object.entries(part.routes).map(([key,{label,title,text,teaser}])=>
+    [key,{label,title,text,...(teaser?{teaser}:{} )}]))
   return {title,time,clueFrom,opening,previous,turn,clue,bridge,decision,routes}
 }
 function chapterSummary(part,n){

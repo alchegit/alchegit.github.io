@@ -285,7 +285,7 @@ function exportCase(out,preview){
     need(fs.existsSync(file(asset))&&!fs.lstatSync(file(asset)).isSymbolicLink(),'파일 누락 '+asset)
     if(fs.existsSync(path.join(dir,asset)))need(fs.readFileSync(path.join(dir,asset)).equals(fs.readFileSync(file(asset))),'표지 변경 시 버전을 올리세요')
   }
-  for(const name of ['index.html','reader.mjs','engine.mjs','storage.mjs','events.mjs','publications.mjs','case.css','flags.js'])write(path.join(out,name),fs.readFileSync(path.join(play,name),'utf8'))
+  for(const name of ['index.html','reader.mjs','engine.mjs','storage.mjs','events.mjs','publications.mjs','branches.mjs','afterwords.mjs','case.css','flags.js'])write(path.join(out,name),fs.readFileSync(path.join(play,name),'utf8'))
   write(path.join(dir,'story.json'),story)
   for(const asset of assets)fs.copyFileSync(file(asset),path.join(dir,asset))
   const catalog=path.join(out,'catalog.json')

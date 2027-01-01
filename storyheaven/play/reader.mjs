@@ -2,6 +2,8 @@ import {advance,validate,visible,parseData} from './engine.mjs'
 import {book,slot,episodeId,readingUrl,rememberReading} from './storage.mjs'
 import {track as logEvent} from './events.mjs'
 import {extendBooks,publicData} from './publications.mjs'
+import {alternative,completedRoutes,take,unseenChoices} from './branches.mjs'
+import {extras,hints} from './afterwords.mjs'
 const $=id=>document.getElementById(id), body=$('text'), actions=$('actions'),dialog=document.querySelector('dialog')
 function put(root,tag,text,cls=''){
   const node=document.createElement(tag)
@@ -103,7 +105,7 @@ async function start(){
     const scene=(title,lines)=>({title,time:chapter.time,blocks:lines.map(text=>({type:'paragraph',text}))})
     const routes=Object.entries(chapter.routes)
     const storyId=chapterId(episode)
-    const choices=routes.map(([key,route])=>({id:'take_'+key,label:route.label,to:key,set:[]}))
+    const choices=routes.map(([key,route])=>({id:'take_'+key,label:route.label,to:key,set:[],...(route.teaser?{teaser:route.teaser}:{})}))
     const [via,second]=historyKeys
     const clueKey=chapter.clueFrom===0?origin:historyKeys[chapter.clueFrom-1]
     const lines=chapter.previous&&!chapter.clue
@@ -145,7 +147,10 @@ async function start(){
     }
   }
   if(compare)setEdition()
-  const paths=validate(story),count=new Set(paths.map(p=>p.ending)).size
+  const paths=validate(story),endings=new Set(paths.map(p=>p.ending)),count=endings.size
+  const extra=!compare&&entry.version===1&&extras[id]?.episode===episode?extras[id]:null
+  const hint=c=>c.teaser||(entry.version===1&&hints[id]?.[episode]?.[episode?c.to:c.id])
+  const routesRead=completedRoutes(entry,episode,endings)
   $('name').textContent=document.title=m.title
   const store=book(story,compare)
   if(!query.has('v')&&!compare&&!episode)history.replaceState(null,'','?id='+id+'&v='+m.version)
@@ -226,7 +231,37 @@ async function start(){
     p.replaceChildren()
     put(p,'h2',title)
     dialog.showModal()
+    dialog.scrollTop=0
     return p
+  }
+  let previewEnd
+  dialog.addEventListener('close',()=>{
+    previewEnd?.disconnect()
+    dialog.classList.remove('side-reader')
+    $('panel').replaceChildren()
+  })
+  function sidePanel(label,title){
+    dialog.classList.add('side-reader')
+    const p=panel(title)
+    const tag=document.createElement('small')
+    tag.textContent=label
+    p.prepend(tag)
+    const article=put(p,'article','')
+    article.style.cssText=body.style.cssText
+    return {p,article}
+  }
+  function showExtra(){
+    if(!extra||routesRead.finished.size<2)return
+    const {p,article}=sidePanel('외전 · '+extra.by,extra.title)
+    for(const text of extra.text)put(article,'div',text,'paragraph')
+    button('본편으로 돌아가기',()=>dialog.close(),p)
+    track('extra_open',m,state)
+  }
+  function bonus(root){
+    if(!extra)return
+    if(routesRead.finished.size>=2){
+      button('외전 읽기 · '+extra.title,showExtra,root).className='bonus-link'
+    }else put(root,'small','외전 · 서로 다른 결말 두 개를 끝까지 읽으면 열려요 ('+routesRead.finished.size+'/2)')
   }
   const showChapters=episode||(serial&&!g.flags.length)
   $('clues').onclick=()=>{
@@ -247,9 +282,11 @@ async function start(){
         }
       }
       if(state.completed)put(p,'p','내 선택 · '+g.nodes[state.endingId].ending)
+      if(extra&&routesRead.finished.size>=2)bonus(p)
       return
     }
     const p=panel('단서함')
+    if(extra&&routesRead.finished.size>=2)bonus(p)
     if(!state.flags.length)put(p,'p','아직 모은 단서가 없습니다.')
     for(const f of state.flags){
       const d=put(p,'details','')
@@ -293,6 +330,81 @@ async function start(){
     }
   }
   const choices=s=>s.log.filter(a=>a.choiceId!=='continue').map(a=>({...a,label:g.nodes[a.from].choices.find(c=>c.id===a.choiceId).label}))
+  function writeScene(article,scene,s){
+    for(const block of visible(scene,s.flags)){
+      const el=put(article,'div',block.type==='chat'?'작품 속 메신저\n'+block.text:block.type==='image'?'':block.text,block.type)
+      if(block.type==='image'){const img=put(el,'img','');img.alt=block.text;img.src=dir+block.src}
+      if(block.type==='audio'){const audio=put(el,'audio','');audio.controls=true;audio.src=dir+block.src;audio.preload='none'}
+    }
+  }
+  function explore(fork,choice,back){
+    previewEnd?.disconnect()
+    const alt=take(story,fork,choice.id)
+    const scene=scenes[alt.nodeId]
+    const {p,article}=sidePanel('다른 길 · '+(episode?episode+'화':serial?'프롤로그':'단편'),scene.title)
+    writeScene(article,scene,alt)
+    if(!alt.completed){
+      const next=g.nodes[alt.nodeId].choices
+      const fresh=unseenChoices(story,paths,alt,store.found)
+      for(const c of next||[{id:'continue',label:'계속'}]){
+        const label=next&&!fresh.includes(c)?c.label+' · 이미 본 결말':c.label
+        button(label,()=>{
+          const top=dialog.scrollTop
+          explore(alt,c,()=>{
+            explore(fork,choice,back)
+            dialog.scrollTop=top
+          })
+        },p)
+      }
+    }else{
+      const end=put(article,'span','','reading-end')
+      const unlock=put(p,'div','','extra-slot')
+      const finish=()=>{
+        if(document.hidden||!dialog.open||!end.isConnected)return
+        previewEnd?.disconnect()
+        store.discover(alt.endingId)
+        routesRead.mark(alt.endingId)
+        refreshPaths()
+        if(extra&&routesRead.finished.size>=2)bonus(unlock)
+      }
+      if(typeof IntersectionObserver==='function'){
+        previewEnd=new IntersectionObserver(entries=>{
+          if(entries.some(e=>e.isIntersecting))finish()
+        },{root:dialog})
+        previewEnd.observe(end)
+      }
+      button(serial?'이 길로 이어 읽기':'이 결말로 저장',async()=>{
+        if(busy)return
+        dialog.close()
+        await commit(alt,'replay_start',{mode:'branch'})
+        if(state===alt)actions.scrollIntoView({block:'start'})
+      },p)
+    }
+    if(back)button('이전 장면',back,p)
+    button('원래 장면으로 돌아가기',()=>dialog.close(),p)
+    dialog.scrollTop=0
+  }
+  function refreshPaths(){
+    const section=actions.querySelector('.paths')
+    if(!section)return
+    const heading=actions.querySelector('[data-found]')
+    if(heading){
+      heading.textContent=heading.dataset.found+store.found.size+' / '+count
+      heading.nextElementSibling.textContent=[...store.found].map(k=>g.nodes[k].ending).join(' · ')
+    }
+    section.replaceChildren()
+    const suggestion=alternative(story,paths,state,store.found,store.create)
+    const first=state.log.find(step=>step.choiceId!=='continue')
+    const other=first&&g.nodes[first.from].choices.find(c=>c.id!==first.choiceId)
+    const choice=suggestion?.choice||other
+    if(choice){
+      const lead=hint(choice)
+      put(section,'small',(suggestion?'아직 보지 않은 길':'다시 만나는 길')+(episode?' · '+store.found.size+' / '+count:''))
+      if(lead)put(section,'p',lead,'unread')
+      button('다른 선택 · '+choice.label,()=>explore(suggestion?.fork||store.create(state.log.slice(0,first.seq),state.runId),choice),section)
+    }
+    bonus(section)
+  }
   async function restart(log=[],choiceId){
     const fork=store.create(log,state.runId)
     const next=choiceId?advance(story,fork,{from:fork.nodeId,seq:fork.seq,choiceId}):fork
@@ -350,24 +462,24 @@ async function start(){
       cover.alt=m.title+' 표지'
       put(body,'small',m.contentNotice)
     }
-    for(const block of visible(scene,s.flags)){
-      const el=put(body,'div',block.type==='chat'?'작품 속 메신저\n'+block.text:block.type==='image'?'':block.text,block.type)
-      if(block.type==='image'){const img=put(el,'img','');img.alt=block.text;img.src=dir+block.src}
-      if(block.type==='audio'){const audio=put(el,'audio','');audio.controls=true;audio.preload='none';audio.src=dir+block.src}
-    }
+    writeScene(body,scene,s)
     let last=body.lastElementChild
     if(s.completed){
       last=put(body,'span','','reading-end')
       last.setAttribute('aria-hidden','true')
     }
-    if(!store.memory&&!compare){
-      const finish=rememberReading(entry,episode,origin,historyKeys,s)
-      if(s.completed&&finish&&typeof IntersectionObserver==='function'){
+    if(!compare){
+      const finish=!store.memory&&rememberReading(entry,episode,origin,historyKeys,s)
+      if(s.completed&&typeof IntersectionObserver==='function'){
         markFinished=()=>{
           if(!last.isConnected||document.hidden)return
           const bounds=last.getBoundingClientRect()
           if(bounds.top>innerHeight||bounds.bottom<0)return
-          finish()
+          if(finish)finish()
+          if(extra&&!routesRead.finished.has(s.endingId)){
+            routesRead.mark(s.endingId)
+            refreshPaths()
+          }
           endObserver.disconnect()
           markFinished=null
         }
@@ -384,8 +496,9 @@ async function start(){
     }
     if(!s.completed){
       if(node.choices)put(actions,'small','선택 '+(choices(s).length+1))
+      const fresh=!serial&&!compare&&store.found.size?unseenChoices(story,paths,s,store.found):null
       for(const c of node.choices||[{id:'continue',label:'계속'}]){
-        button(c.label,()=>{
+        button(node.choices&&fresh&&!fresh.includes(c)?c.label+' · 이미 본 결말':c.label,()=>{
           if(busy||s!==state)return
           const next=advance(story,s,{from:s.nodeId,seq:s.seq,choiceId:c.id})
           commit(next,node.choices?'choice_commit':null,{choiceId:c.id})
@@ -413,8 +526,8 @@ async function start(){
         })
           .catch(()=>{panel.textContent='요청 현황을 불러오지 못했습니다. 새로고침해 주세요.'})
       }else put(actions,'small','다음 화 준비 중')
-      const other=g.nodes.bus.choices.find(c=>c.to!==s.nodeId)
-      button('다른 선택 · '+other.label,()=>restart([],other.id))
+      put(actions,'div','','paths')
+      refreshPaths()
       button(episode+'화 다시 읽기',()=>restart())
       if(episode>1)put(actions,'a',(episode-1)+'화로 돌아가기').href=chapterUrl(episode-1)
       put(actions,'a','프롤로그로 돌아가기').href='?id='+id+'&v='+entry.version
@@ -423,19 +536,13 @@ async function start(){
         const next=put(actions,'a','1화 읽기 · '+chapters[0].title,'episode-link')
         next.href='?id='+id+'&v='+entry.version+'&episode=1&from='+s.endingId
       }
-      put(actions,'h2',(compare?'시독 중 발견한 결말 ':serial?'프롤로그에서 발견한 결말 ':'이 기기에서 발견한 결말 ')+store.found.size+' / '+count)
+      const foundLabel=compare?'시독 중 발견한 결말 ':serial?'프롤로그에서 발견한 결말 ':'이 기기에서 발견한 결말 '
+      put(actions,'h2',foundLabel+store.found.size+' / '+count).dataset.found=foundLabel
       put(actions,'small',[...store.found].map(k=>g.nodes[k].ending).join(' · '))
       const history=choices(s)
-      for(const [index,a] of history.entries()){
-        const other=g.nodes[a.from].choices.find(c=>c.id!==a.choiceId&&c.teaser&&paths.some(path=>
-          path.choices[index]===c.id&&history.slice(0,index).every((h,j)=>path.choices[j]===h.choiceId)&&!store.found.has(path.ending)))
-        if(other){
-          put(actions,'p',other.teaser,'unread')
-          button('다른 길로 · '+other.label,()=>{
-            if(!busy&&state===s)restart(s.log.slice(0,a.seq),other.id)
-          })
-          break
-        }
+      if(!compare){
+        put(actions,'div','','paths')
+        refreshPaths()
       }
       put(actions,'p',s.flags.map(f=>m.clues[f]).join('\n'))
       const list=put(actions,'ol','')

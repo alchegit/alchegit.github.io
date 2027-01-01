@@ -103,6 +103,11 @@ export function book(story,preview=false){
   const {meta,graph}=story, key=slot(meta)
   let last=null, memory=false, found=new Set()
   const create=(log=[],parentRunId=null)=>({...replay(story,crypto.randomUUID(),log),parentRunId})
+  function discover(ending){
+    if(!graph.nodes[ending]?.ending)return
+    found.add(ending)
+    if(!memory&&!preview)try{localStorage.setItem(key+':ending:'+ending,'1')}catch{}
+  }
   if(preview)return {state:create(),create,found,memory:true,save(next){
     if(next.completed)found.add(next.endingId)
     return true
@@ -131,10 +136,9 @@ export function book(story,preview=false){
       const value=JSON.stringify({...next,savedAt:new Date().toISOString()})
       localStorage.setItem(key,value)
       last=value
-      if(next.completed)localStorage.setItem(key+':ending:'+next.endingId,'1')
     }catch{memory=true}
-    if(next.completed)found.add(next.endingId)
+    if(next.completed)discover(next.endingId)
     return true
   }
-  return {state,create,damaged,older,save,found,resumed:last!==null,get memory(){return memory}}
+  return {state,create,damaged,older,save,found,discover,resumed:last!==null,get memory(){return memory}}
 }

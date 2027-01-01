@@ -85,6 +85,7 @@ try{
     await p.getByText('가게에 남았다.',{exact:true}).waitFor()
     await p.goto(address)
     await p.getByText('다른 선택 · '+fifth.routes.travel.label).click()
+    await p.getByRole('button',{name:'이 길로 이어 읽기'}).click()
     await p.getByRole('heading',{name:fifth.routes.travel.title}).waitFor()
     await p.locator('.reading-end').scrollIntoViewIfNeeded()
     await p.waitForFunction(k=>JSON.parse(localStorage.getItem(k)).finished,mark)

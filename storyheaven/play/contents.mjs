@@ -1,5 +1,43 @@
 import {extendBooks} from './publications.mjs'
 import {readingUrl,recentReading} from './storage.mjs'
+import {extras} from './afterwords.mjs'
+import {completedRoutes} from './branches.mjs'
+
+async function extraContents(section,book){
+  const extra=extras[book.storyId]
+  if(!extra||book.version!==1)return
+  const endings=new Set(extra.episode?Object.keys(book.chapters[extra.episode-1].choices):
+    Object.entries((await (await fetch('story.json')).json()).graph.nodes).filter(([,node])=>node.ending).map(([key])=>key))
+  const note=document.createElement('details')
+  note.className='extra-contents'
+  const title=document.createElement('summary')
+  note.append(title)
+  function refresh(){
+    const total=completedRoutes(book,extra.episode,endings).finished.size
+    const unlocked=total>=2
+    const place=extra.episode?extra.episode+'화':'단편'
+    title.textContent=unlocked?'외전 · '+extra.title:place+' 외전 · 결말 '+total+' / 2'
+    note.replaceChildren(title)
+    if(!unlocked){
+      const text=document.createElement('p')
+      text.textContent=place+'에서 서로 다른 결말 두 개를 끝까지 읽으면 외전이 열립니다.'
+      note.append(text)
+      return
+    }
+    const by=document.createElement('small')
+    by.textContent=extra.by
+    note.append(by)
+    for(const line of extra.text){
+      const p=document.createElement('p')
+      p.textContent=line
+      note.append(p)
+    }
+  }
+  refresh()
+  section.after(note)
+  addEventListener('pageshow',event=>{if(event.persisted)refresh()})
+  addEventListener('storage',e=>{if(!e.key||e.key.includes(':read:'))refresh()})
+}
 
 function resume(section,book){
   const last=recentReading(book)
@@ -24,6 +62,8 @@ async function loadContents(){
   const book=await (await fetch('manifest.json')).json()
   const firstNew=book.episodeCount
   const section=document.querySelector('main section')
+  extraContents(section,book).catch(()=>{})
+  if(!book.episodeCount)return
   resume(section,book)
   addEventListener('pageshow',event=>{if(event.persisted)resume(section,book)})
   await extendBooks([book])

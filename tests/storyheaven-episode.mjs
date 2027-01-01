@@ -29,6 +29,11 @@ try{
   await page.goto(root+'&episode=1')
   await page.getByText(episode.approach.new[0],{exact:true}).waitFor()
   assert.equal(await page.evaluate(k=>localStorage.getItem(k),key),null)
+  async function choose(route){
+    await page.getByText(route.label).click()
+    if(await page.locator('dialog').isVisible())await page.getByText('이 길로 이어 읽기',{exact:true}).click()
+    await page.locator('#text').getByRole('heading',{name:route.title,exact:true}).waitFor()
+  }
   for(const route of validate(book)){
     let state=initial(book.graph,randomUUID())
     for(const choiceId of route.choices)state=advance(book,state,{choiceId,from:state.nodeId,seq:state.seq})
@@ -39,8 +44,7 @@ try{
     await page.getByText(episode.approach[route.ending][0],{exact:true}).waitFor()
     assert.equal(await page.locator('h1').textContent(),episode.title)
     for(const [via,outcome] of Object.entries(episode.routes)){
-      await page.getByText(outcome.label).click()
-      await page.getByRole('heading',{name:outcome.title,exact:true}).waitFor()
+      await choose(outcome)
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false)
       await page.reload()
       await page.getByRole('heading',{name:outcome.title,exact:true}).waitFor()
@@ -49,8 +53,7 @@ try{
       for(const line of [second.opening[via][0],second.approach[route.ending][0],second.clue[via][0]])
         await page.getByText(line,{exact:true}).waitFor()
       for(const [branch,ending] of Object.entries(second.routes)){
-        await page.getByText(ending.label).click()
-        await page.getByRole('heading',{name:ending.title,exact:true}).waitFor()
+        await choose(ending)
         await page.reload()
         await page.getByRole('heading',{name:ending.title,exact:true}).waitFor()
         const secondUrl=page.url()
@@ -63,8 +66,7 @@ try{
         assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false)
         if(route.ending==='pillar'&&via==='stop')await page.screenshot({path:'test-results/episode3-'+branch+'.png'})
         for(const final of Object.values(third.routes)){
-          await page.getByText(final.label).click()
-          await page.getByRole('heading',{name:final.title,exact:true}).waitFor()
+          await choose(final)
           await page.reload()
           await page.getByRole('heading',{name:final.title,exact:true}).waitFor()
         }

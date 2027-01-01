@@ -56,7 +56,8 @@ try{
     const link=()=>p.locator('.episode-link').click()
     const choose=async route=>{
       await p.getByText(route.label).click()
-      await p.getByRole('heading',{name:route.title,exact:true}).waitFor()
+      if(await p.locator('dialog').isVisible())await p.getByText('이 길로 이어 읽기',{exact:true}).click()
+      await p.locator('#text h1').getByText(route.title,{exact:true}).waitFor()
     }
     async function art(n){
       const img=p.locator('#text img')

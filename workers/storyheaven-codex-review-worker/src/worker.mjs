@@ -203,6 +203,8 @@ async function tickInteractive(){
       error.message==="codex_auth_required"?"집필 서버에서 AI 계정에 다시 로그인한 뒤 이어서 제작하세요.":
       error.message==="codex_review_timeout"?"집필 제한 시간이 지났습니다. 마지막 저장 회차부터 이어서 제작하세요.":
       error.message==="invalid_length"?"이번 회차 분량이 기준을 벗어났습니다. 이어서 제작하면 해당 회차부터 다시 씁니다.":
+      error.message==="repeated_route_ending"?"두 선택의 마지막 장면이 중복됩니다. 이어서 제작하면 이번 회차를 다시 씁니다.":
+      error.message==="invalid_route_teaser"?"다른 길의 힌트가 빠졌거나 중복됩니다. 이어서 제작하면 이번 회차를 다시 씁니다.":
       /invalid_|repeated_|SyntaxError/.test(error.message+" "+error.name)?"원고 형식·선택 연결·분량을 확인한 뒤 다시 제작하세요.":"집필 연결 또는 모델 실행을 확인한 뒤 재개하세요."
     await apiRequest(endpoint+"finish",{...job,reason}).catch(()=>{})
     console.warn("Interactive generation",safeErrorCode(error))
