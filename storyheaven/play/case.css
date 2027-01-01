@@ -46,6 +46,20 @@ body.case,.spot {--bg:#101b29;--fg:#fff7ea;--accent:#ff974d;background:var(--bg)
 #cases{padding:32px 6%;background:#182738;color:#fff7ea}
 #cases a{display:block;padding:16px 0;color:#ffb478;font-weight:bold}
 #cases h2{font-size:22px;margin:0}
+#cases .choice-tools{display:flex;align-items:center;gap:16px;max-width:1152px;flex-wrap:wrap;margin-bottom:8px}
+#cases .choice-tools h2{margin-right:auto}
+#cases .choice-tools input{border-radius:6px;padding:10px 14px;border:1px solid #8998a5;background:#111d29;color:#fff;min-height:44px;width:260px;max-width:100%}
+#cases .choice-tools input::placeholder{color:#becdda}
+#cases .choice-tools [role=group]{display:flex;gap:4px}
+#cases .choice-tools button{min-height:44px;font-size:15px;border:0;border-radius:5px;padding:8px 14px;cursor:pointer;background:transparent;color:#fff7ea;font-weight:700}
+#cases .choice-tools button[aria-pressed=true]{background:#ff984e;color:#101721}
+#cases .choice-tools :focus-visible{outline:3px solid #4de0b1;outline-offset:2px}
+@media(max-width:820px){
+  #cases .choice-tools{gap:10px}
+  #cases .choice-tools [role=group]{flex-basis:100%}
+  #cases .choice-tools button{flex:1;padding:6px;white-space:nowrap}
+}
+@media(max-width:490px){#cases .choice-tools input{width:100%}}
 #cases{scroll-margin-top:120px}
 #cases .reading-list{max-width:1152px;margin-bottom:30px}
 #cases .reading-list a{display:grid;grid-template-columns:52px minmax(0,1fr) auto;align-items:center;gap:16px;border-bottom:1px solid #465869;text-decoration:none}

@@ -449,18 +449,19 @@ async function start(){
         const p=panel('돌아갈 선택')
         for(const a of choices(s))button(scenes[a.from].title+' · '+a.label,()=>{dialog.close();restart(s.log.slice(0,a.seq))},p)
       })
-      if(!compare)button('작품 공유',async()=>{
-        const url=new URL('./?id='+id,location.href).href
+    }
+    if(s.completed&&!compare){
+      const share=button('작품 공유',async()=>{
+        const url=new URL(dir,location.href).href
         let result='cancel'
         try{
           if(navigator.share)await navigator.share({title:m.title,text:m.question,url})
-          else{await navigator.clipboard.writeText(url);$('warning').textContent='시작 주소를 복사했습니다.'}
+          else{await navigator.clipboard.writeText(url);share.textContent='작품 주소 복사 완료'}
           result='success'
         }catch(e){if(e.name!=='AbortError')put(actions,'p',url)}
         track('share_action',m,state,{result})
       })
-      put(actions,'a','다른 사건 읽기').href='../#cases'
-      put(actions,'a','기존 연재 둘러보기').href='../#editorial'
+      put(actions,'a','다른 선택형 소설 보기').href='../#cases'
     }
     if(compare)put(actions,'a','본편으로 돌아가기').href='?id=hunter'
     put(actions,'small','스토리천국 · AI 집필 및 편집 · 허구의 사건입니다.')

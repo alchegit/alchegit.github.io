@@ -1,0 +1,10 @@
+# Keep old editorial manuscripts and deployment SQL out of the public Pages build.
+exclude:
+  - storyheaven/seed-library.js
+  - storyheaven/editorial-episodes.js
+  - oracle
+  - node_modules
+  - vendor/bundle
+  - vendor/cache
+  - vendor/gems
+  - vendor/ruby

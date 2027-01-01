@@ -302,6 +302,7 @@
   function renderStories() {
     const library = state.stories;
     const humanStories = library.filter((story) => !isEditorialStory(story));
+    document.querySelector("#editorial").hidden = !library.some(isEditorialStory);
     const seedStories = library.filter(isEditorialStory).filter(matchesCatalogFilters);
     const discoveryStories = humanStories.filter((story) => matchesSearch(story) && (!state.genre || storyHasGenre(story, state.genre)));
     const sortStories = (stories) => [...stories].sort((a, b) => (
@@ -400,7 +401,8 @@
   function renderContinueReading() {
     const section = document.querySelector("[data-continue-reading]");
     const list = section?.querySelector("[data-reading-history-list]");
-    const entries = window.StoryHeavenReading?.list()?.slice(0, 6) || [];
+    const visible = new Set(state.stories.map(story => String(story.id)));
+    const entries = window.StoryHeavenReading?.list()?.filter(entry => visible.has(String(entry.storyId))).slice(0, 6) || [];
     if (!section || !list) return;
     list.replaceChildren(...entries.map(createReadingHistoryItem));
     section.hidden = entries.length === 0;
@@ -498,6 +500,7 @@
     const list = document.querySelector("[data-ranking-list]");
     const rule = document.querySelector("[data-ranking-rule]");
     if (!list || !period) return;
+    document.querySelector("#browse").hidden = !period.items?.length;
     rule.textContent = `${period.label} 동안 받은 회차 추천을 작품별로 합산합니다.`;
     list.replaceChildren(...(period.items || []).map((story, index) => {
       const item = document.createElement("li");

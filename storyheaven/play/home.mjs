@@ -9,7 +9,7 @@ async function home(){
   if(!m)return
   const link=item=>'./play/?id='+item.storyId+'&v='+item.version
   document.documentElement.classList.add('renewed')
-  document.title='스토리천국 · StoryHeaven'
+  document.title='스토리천국 | 선택형 소설'
   document.querySelectorAll('.brand').forEach(el=>{
     el.querySelector('strong').textContent='스토리천국'
     el.querySelector('small').textContent='StoryHeaven'
@@ -37,8 +37,7 @@ async function home(){
     parent.append(el)
     return el
   }
-  add(hero,'small','편집부 추천　 /　'+m.genre)
-  add(hero,'p','만약에, 그 일이 현실이 된다면?')
+  add(hero,'small','선택형 소설　 /　'+m.genre)
   add(hero,'h1',m.title)
   add(hero,'p',m.teaser)
   add(hero,'small',m.episodeCount?'무료 연재　·　프롤로그 + '+m.episodeCount+'화':'약 '+m.estimatedMinutes+'분　·　결말 '+m.endingCount+'개　·　무료 완결')
@@ -57,6 +56,7 @@ async function home(){
     refreshLatest()
     add(hero,'a','1화부터 읽기 →').href=link(m)+'&episode=1'
   }
+  add(hero,'a','다른 작품 찾기 →').href='#cases'
   document.querySelector('main').prepend(hero)
   const shelf=document.createElement('section')
   shelf.id='cases'
@@ -85,15 +85,50 @@ async function home(){
       add(row,'b',reading.action+' →')
     }
   }
+  const toolbar=add(shelf,'div','')
+  toolbar.className='choice-tools'
+  add(toolbar,'h2','선택형 소설')
+  const search=add(toolbar,'input','')
+  search.type='search'
+  search.placeholder='작품명 또는 장르 검색'
+  search.setAttribute('aria-label','선택형 소설 검색')
+  const modes=add(toolbar,'div','')
+  modes.setAttribute('role','group')
+  modes.setAttribute('aria-label','연재 상태')
+  const grid=add(shelf,'div','')
+  grid.className='choice-library'
+  const empty=add(shelf,'p','일치하는 작품이 없습니다.')
+  empty.setAttribute('role','status')
+  const books=catalog.filter((v,index)=>catalog.findIndex(x=>x.storyId===v.storyId)===index)
+  let mode='all'
+  const normalize=value=>value.normalize('NFC').toLowerCase().replace(/\s+/g,'')
+  function filter(){
+    let count=0
+    const term=normalize(search.value)
+    books.forEach((item,index)=>{
+      const status=item.episodeCount?'serial':'complete'
+      const visible=(mode==='all'||mode===status)&&normalize(item.title+' '+item.genre).includes(term)
+      grid.children[index].hidden=!visible
+      if(visible)count++
+    })
+    empty.hidden=count!==0
+    for(const button of modes.children)button.setAttribute('aria-pressed',String(button.value===mode))
+  }
+  search.oninput=filter
+  for(const [value,label] of [['all','전체'],['serial','연재 중'],['complete','단편 완결']]){
+    const button=add(modes,'button',label)
+    button.type='button'
+    button.value=value
+    button.onclick=()=>{mode=value;filter()}
+  }
   function update(){
     shelf.replaceChildren(recents)
     updateReading()
     const requests=add(shelf,'div','')
     requests.className='requests'
-    add(shelf,'h2','선택형 이야기')
-    const grid=add(shelf,'div','')
-    grid.className='choice-library'
-    for(const i of catalog.filter((v,index)=>catalog.findIndex(x=>x.storyId===v.storyId)===index)){
+    shelf.append(toolbar,grid,empty)
+    grid.replaceChildren()
+    for(const i of books){
       const column=add(grid,'div','')
       const book=add(column,'a','')
       book.href='./play/'+i.storyId+'/v'+i.version+'/'
@@ -103,16 +138,18 @@ async function home(){
       cover.src=book.href+(i.portrait||i.cover)
       add(book,'small',i.genre)
       add(book,'strong',i.title)
-      add(book,'span',i.episodeCount?'프롤로그 + '+i.episodeCount+'화':'단편 완결')
+      add(book,'span',i.episodeCount?'프롤로그 + '+i.episodeCount+'화':'단편 완결 · 결말 '+i.endingCount+'개')
       if(i.requests){
         const progress=add(column,'div','')
         progress.dataset.demandFor=i.storyId
       }
     }
+    filter()
     if(catalog.some(item=>item.requests))window.dispatchEvent(new CustomEvent('story-shelf',{detail:{requests,catalog}}))
   }
   update()
   // The fragment target is inserted after the browser's initial anchor lookup.
+  if(location.hash==='#editorial')history.replaceState(null,'','#cases')
   if(location.hash==='#cases'){
     const alignShelf=()=>{
       if(location.hash!=='#cases')return
@@ -137,7 +174,7 @@ async function home(){
   addEventListener('storage',e=>{
     if(!e.key||e.key.startsWith('storyheaven:interactive:')&&e.key.endsWith(':reading'))updateReading()
   })
-  for(const [section,selector] of [['browse','[data-ranking-list] li'],['weekly','[data-weekly-list] .story-card'],['discover','[data-human-feed] .story-card']]){
+  for(const [section,selector] of [['browse','[data-ranking-list] .ranking-number'],['weekly','[data-weekly-list] .story-card'],['discover','[data-human-feed] .story-card']]){
     const el=document.getElementById(section)
     const sync=()=>{el.hidden=!el.querySelector(selector)}
     new MutationObserver(sync).observe(el,{childList:true,subtree:true});sync()

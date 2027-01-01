@@ -4,21 +4,23 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#11131a">
-    <meta name="description" content="연재를 읽고 다음 이야기가 궁금한 회차에 추천을 남기는 StoryHeaven 소설 연재 플랫폼입니다.">
+    <meta name="description" content="내 선택으로 사건과 결말이 바뀌는 소설. 스토리천국에서 판타지, 무협, 미스터리를 무료로 만나세요.">
+    <meta property="og:title" content="스토리천국 | 내가 고르는 다음 장면">
+    <meta property="og:description" content="그때 다른 선택을 했다면? 한 편의 소설에서 여러 갈래의 이야기를 만나세요.">
+    <meta property="og:url" content="https://alchegit.github.io/storyheaven/">
+    <meta property="og:image" content="https://alchegit.github.io/storyheaven/play/hunter/v1/hunter.png">
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; connect-src 'self' https://anjbgbqkeukllsdxgckv.supabase.co wss://anjbgbqkeukllsdxgckv.supabase.co https://harvard-museum-nails-mission.trycloudflare.com; img-src 'self' data: blob: https://harvard-museum-nails-mission.trycloudflare.com; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'none';">
     <meta name="storyheaven-api-base" content="https://harvard-museum-nails-mission.trycloudflare.com">
     <link rel="canonical" href="https://alchegit.github.io/storyheaven/">
-    <title>StoryHeaven | 추천으로 이어지는 연재</title>
+    <title>스토리천국 | 선택형 소설</title>
     <link rel="stylesheet" href="./storyheaven.css?v=20260809-nav1">
     <link rel="stylesheet" href="./play/case.css">
     <script src="./play/flags.js"></script>
     <script type="module" src="./play/home.mjs"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.110.7"></script>
     <script defer src="./common.js?v=20260810-rate1"></script>
-    <script defer src="./seed-library.js?v=20260730-editorial1"></script>
-    <script defer src="./editorial-episodes.js?v=20260730-continuations1"></script>
     <script defer src="./reading-history.js?v=20260731-smartreader1"></script>
-    <script defer src="./storyheaven.js?v=20270101-demand"></script>
+    <script defer src="./storyheaven.js?v=20270101-choice"></script>
   </head>
   <body>
     <a class="skip-link" href="#mainContent">본문으로 이동</a>
@@ -42,13 +44,13 @@
     <main id="mainContent">
       <section class="intro-band" aria-labelledby="introTitle">
         <div class="intro-copy">
-          <p class="eyebrow">FOUNDING SEASON · 2026</p>
-          <h1 id="introTitle">좋아한 이야기가<br><span>다음 화로</span> 이어집니다.</h1>
-          <p class="intro-summary">연재를 읽고 다음 이야기가 궁금한 회차에 추천을 남겨주세요. 최신 회차의 추천이 모이면 다음 화 제작을 준비합니다.</p>
+          <p class="eyebrow">STORYHEAVEN</p>
+          <h1 id="introTitle">그때 다른 선택을<br>했다면?</h1>
+          <p class="intro-summary">다시 열여덟 살이 된 검신. 이번에는 동생을 구할 수 있을까?</p>
           <div class="intro-actions">
-            <a class="solid-button submit-button" href="#editorial">연재 읽기</a>
+            <a class="solid-button submit-button" href="./play/hunter/v1/">회귀한 검신 읽기</a>
             <a class="plain-link" href="/storyheaven/write/">내 작품 투고 <span aria-hidden="true">→</span></a>
-            <a class="plain-link" href="#continuation">추천으로 응원하는 법 <span aria-hidden="true">→</span></a>
+            <a class="plain-link" href="#continuation">다음 연재 요청 <span aria-hidden="true">→</span></a>
           </div>
         </div>
         <div class="story-ticket" aria-label="이번 주 이야기 선발 방식">
@@ -68,7 +70,7 @@
         <div class="reading-history-list" data-reading-history-list></div>
       </section>
 
-      <section id="editorial" class="seed-section section-shell" aria-labelledby="seedTitle">
+      <section id="editorial" class="seed-section section-shell" aria-labelledby="seedTitle" hidden>
         <div class="section-heading seed-heading">
           <div><p class="eyebrow">SERIAL LIBRARY</p><h2 id="seedTitle"><span class="help-topic"><span>연재 작품관</span><button class="help-button" type="button" data-help data-help-title="연재 작품관" data-help-body="프롤로그 공개 작품과 본편 연재 작품을 함께 찾는 서가입니다. 프롤로그만 공개된 작품에는 아직 표지를 붙이지 않습니다.&#10;&#10;본편 3화까지 공개되면 작품 장르와 내용을 반영한 전용 표지가 자동으로 준비됩니다. 편집부 연재는 독자 주간 순위와 별도로 운영합니다.">?</button></span></h2></div>
           <p>검색과 장르, 연재 단계로 작품을 좁혀보고 최신순이나 인기순으로 골라 읽어보세요.</p>
@@ -96,7 +98,7 @@
         <div class="empty-state catalog-empty" data-seed-empty hidden><strong data-empty-title>조건에 맞는 작품이 없습니다.</strong><span data-empty-body>검색어를 줄이거나 전체 장르를 선택해보세요.</span></div>
       </section>
 
-      <section id="browse" class="browse-section section-shell" aria-labelledby="browseTitle">
+      <section id="browse" class="browse-section section-shell" aria-labelledby="browseTitle" hidden>
         <div class="section-heading browse-heading">
           <div><p class="eyebrow">READER RANKING</p><h2 id="browseTitle"><span class="help-topic"><span>독자가 고른<br>연재 순위.</span><button class="help-button" type="button" data-help data-help-title="연재 랭킹" data-help-body="공개된 회차가 받은 추천을 작품별로 합산한 순위입니다. 일간, 주간, 월간, 연간 탭은 집계 기간만 바꿉니다.&#10;&#10;작품 검색과 장르 선택은 위 연재 작품관에서 이용할 수 있습니다.">?</button></span></h2></div>
           <p>공개된 모든 회차의 추천을 작품별로 합산해 독자가 기다리는 연재를 보여줍니다.</p>
@@ -140,9 +142,9 @@
 
       <section id="continuation" class="winner-band" aria-labelledby="continuationTitle">
         <p class="eyebrow">KEEP THE STORY GOING</p>
-        <h2 id="continuationTitle"><span class="help-topic"><span>다음 이야기가 궁금하다면<br>추천으로 알려주세요.</span><button class="help-button" type="button" data-help data-help-title="추천과 다음 화" data-help-body="작품의 최신 회차에 설정된 추천 수가 모이면 다음 화 제작을 준비합니다. 현재 추천 수와 남은 수는 각 회차 화면에서 확인할 수 있습니다.&#10;&#10;추천은 재미있게 읽고 다음 이야기도 보고 싶은 작품에 보내는 가벼운 응원입니다. 원하지 않는 작품에 참여할 필요는 없습니다.">?</button></span></h2>
-        <p>재미있게 읽은 최신 회차에 추천을 남겨주세요. 같은 이야기를 더 보고 싶다는 마음이 모이면 다음 화가 이어집니다.</p>
-        <a class="solid-button" href="#editorial">이어질 연재 찾기</a>
+        <h2 id="continuationTitle">아직 헤어지기 아쉬운<br>주인공이 있나요?</h2>
+        <p>마지막 화에서 연재를 요청해 주세요. 기다리는 독자가 모이면 다음 다섯 편을 준비합니다.</p>
+        <a class="solid-button" href="#cases">선택형 소설 보러 가기</a>
       </section>
     </main>
 
