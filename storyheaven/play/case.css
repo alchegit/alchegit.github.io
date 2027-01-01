@@ -128,6 +128,14 @@ body.case,.spot {--bg:#101b29;--fg:#fff7ea;--accent:#ff974d;background:var(--bg)
 .case .side-reader .past-tabs button[aria-pressed=true]{color:var(--bg);background:var(--accent)}
 .case .side-reader .past-context{border-left:2px solid var(--accent);padding-left:12px;font-size:.9em}
 .case .paths .past-choice{padding:10px 6px;font-size:16px;border:none;color:var(--accent);text-decoration:underline;text-underline-offset:4px}
+.case .paths .relationship-choice{background:none;color:var(--accent);border-color:var(--accent)}
+.case .side-reader .relationship-controls button{padding:8px 10px;font-size:15px}
+.case .side-reader .relationship-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+.case .relationship-options small{grid-column:1/-1}
+.case .side-reader .relationship-options button{border:1px solid #78828c;background:none;color:var(--fg);font-size:14px;line-height:1.55;word-break:keep-all}
+.case .side-reader .relationship-options button[aria-pressed=true]{background:var(--accent);color:var(--bg);border-color:var(--accent)}
+.case .relationship-options button[data-original]::before{content:"내 선택 · "}
+.case .side-reader .relationship-controls button:disabled{background:none;color:var(--fg);border:1px solid #78828c;cursor:default}
 .case .extra-contents{padding-block:12px;border-block:1px solid #78828c;margin:24px 0}
 .case .extra-contents summary{font-size:17px}
 .case .extra-contents p{font:19px/1.9 Batang,serif;word-break:keep-all}

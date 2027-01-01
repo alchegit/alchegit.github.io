@@ -96,6 +96,27 @@ for(let n=16;n<=20;n++){
     assert.throws(()=>model.validate(missing),/invalid_payoff/)
     await assert.rejects(service.finish({...next,part:missing}),/invalid_payoff/)
   }else assert.equal(model.schema.properties.payoffFrom,undefined)
+  if(n===19){
+    const input=JSON.parse(model.prompt.split('\n').at(-1))
+    assert.equal(input.shape.relationship.firstFrom,15)
+    assert.equal(input.shape.relationship.secondFrom,17)
+    assert.ok(input.firstSource.ticket.label&&input.secondSource.cab.label)
+    assert.throws(()=>model.validate(part),/invalid_relationship/)
+    const bond=part.relationship=input.shape.relationship
+    bond.actor='찬우'
+    for(const [first,row] of Object.entries(bond.scenes))for(const second of Object.keys(row))
+      row[second]=['첫 번째 선택 '+first,'찬우의 반응 '+second]
+    for(const [change,reason] of [
+      [r=>delete r.scenes.ticket.line,/invalid_relationship/],
+      [r=>{r.scenes.ticket.line=r.scenes.family.line},/repeated_relationship/],
+      [r=>{r.after=999},/invalid_relationship/]
+    ]){
+      const bad=structuredClone(part)
+      change(bad.relationship)
+      assert.throws(()=>model.validate(bad),reason)
+      await assert.rejects(service.finish({...next,part:bad}),reason)
+    }
+  }else assert.equal(model.schema.properties.relationship,undefined)
   const repeated=structuredClone(part)
   Object.values(repeated.routes)[1].text.push(...a.text.slice(-2))
   assert.throws(()=>model.validate(repeated),/repeated_route_ending/)
@@ -111,6 +132,7 @@ assert.throws(()=>stageBatch('storyheaven/play',id,reviewed.slice(1),dest),/five
 assert.equal(stageBatch('storyheaven/play',id,reviewed,dest).episodeCount,20)
 assert.equal(JSON.parse(readFileSync(path.join(dest,'hunter/v1/episode-20.json'))).title,'20화. 테스트')
 assert.equal(JSON.parse(readFileSync(path.join(dest,'hunter/v1/episode-20.json'))).payoffFrom,11)
+assert.deepEqual(JSON.parse(readFileSync(path.join(dest,'hunter/v1/episode-19.json'))).relationship,reviewed[3].relationship)
 assert.equal((await service.list())[0].phase,'review')
 assert.deepEqual(await service.publications(),[])
 await assert.rejects(service.publishedEpisode(id,16),/unknown_episode/)
@@ -132,6 +154,12 @@ await assert.rejects(approve((await service.review(id,released)).reviewKey),e=>e
 replaceLast({...revision,payoffFrom:10})
 await assert.rejects(approve((await service.review(id,released)).reviewKey),e=>e.details?.[0].episode===20)
 replaceLast(revision)
+const replaceBond=part=>db.prepare('update sh_story_parts set manuscript=? where episode_no=19').run(JSON.stringify(part))
+const wrongSource=structuredClone(reviewed[3])
+wrongSource.relationship.firstFrom=12
+replaceBond(wrongSource)
+await assert.rejects(approve((await service.review(id,released)).reviewKey),e=>e.details?.[0].episode===19)
+replaceBond(reviewed[3])
 db.exec("update storyheaven_serial_runtime set paused='Y'")
 await assert.rejects(approve(reviewKey),/serial_system_paused/)
 db.exec("update storyheaven_serial_runtime set paused='N'")
@@ -149,6 +177,7 @@ assert.equal(Object.values(publicEpisode.routes)[0].teaser,Object.values(reviewe
 assert.equal((await service.publishedEpisode(id,20)).title,revision.title)
 const lastPart=await service.publishedEpisode(id,20)
 assert.equal(lastPart.payoffFrom,11)
+assert.deepEqual((await service.publishedEpisode(id,19)).relationship,reviewed[3].relationship)
 assert.deepEqual(lastPart.routes,revision.routes)
 await assert.rejects(service.publishedEpisode(id,21),/unknown_episode/)
 assert.equal(opened.released,20)
@@ -164,6 +193,11 @@ const previous=await service.previousBatch(id,20)
 const nextPrompt=await prepareChapter('storyheaven/play',{job:nextBatch,previous,parts:[]})
 assert.ok(nextPrompt.prompt.includes(revision.title))
 assert.equal(nextPrompt.schema.properties.clueFrom.enum[0],18)
+const afterRestart=await prepareChapter('storyheaven/play',{job:{...nextBatch,parts:3},previous,parts:reviewed.slice(0,3)})
+const bondInput=JSON.parse(afterRestart.prompt.split('\n').at(-1))
+assert.equal(bondInput.shape.relationship.firstFrom,20)
+assert.equal(bondInput.shape.relationship.secondFrom,22)
+assert.deepEqual(bondInput.firstSource.cab.text,revision.routes.cab.text)
 for(const size of [1,4]){
   const later=await prepareChapter('storyheaven/play',{job:{...nextBatch,parts:size},previous,parts:reviewed.slice(0,size)})
   const data=JSON.parse(later.prompt.split('\n').at(-1))
@@ -246,6 +280,15 @@ try{
   const article=p.locator('.draft-preview article')
   await article.waitFor()
   assert.ok(await publish.isEnabled())
+  await selects.first().selectOption('3')
+  assert.equal(await selects.count(),6)
+  for(const first of ['ticket','family'])for(const second of ['cab','line']){
+    await selects.nth(3).selectOption(first)
+    await selects.nth(4).selectOption(second)
+    const content=await article.innerText()
+    assert.ok(content.includes('첫 번째 선택 '+first)&&content.includes('찬우의 반응 '+second))
+    assert.ok(!content.includes('찬우의 반응 '+(second==='cab'?'line':'cab')))
+  }
   await selects.first().selectOption('4')
   assert.equal(await selects.count(),5)
   for(const i of [1,2,3,4])await selects.nth(i).selectOption({index:1})

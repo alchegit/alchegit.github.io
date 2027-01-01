@@ -1,6 +1,16 @@
 import {advance} from './engine.mjs'
 import {slot} from './storage.mjs'
 
+// Resolve from the two witnessed choices, never from a mutable affinity counter.
+export function decisionText(chapter,first,second){
+  const {decision,relationship}=chapter
+  if(!relationship)return decision
+  const {after,scenes}=relationship
+  const lines=scenes[first]?.[second]
+  if(!Array.isArray(lines)||!lines.length||!Number.isInteger(after)||after<1||after>=decision.length)throw Error('invalid_relationship')
+  return [...decision.slice(0,after),...lines,...decision.slice(after)]
+}
+
 // Insert the consequence into the chosen scene without changing its saved route ID.
 export function routeText(route,prior){
   if(!route.payoff)return route.text

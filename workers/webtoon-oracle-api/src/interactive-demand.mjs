@@ -56,6 +56,20 @@ export function checkPart(part,n){
   check(routes.length===2&&routes.every(([id,r])=>/^[a-z][a-z0-9_]{1,24}$/.test(id)&&r&&typeof r.title==='string'&&r.title.trim()&&typeof r.label==='string'&&r.label.trim()&&paragraphs(r.text)),'invalid_routes',400)
   check(routes[0][1].label!==routes[1][1].label&&JSON.stringify(routes[0][1].text)!==JSON.stringify(routes[1][1].text),'duplicate_routes',400)
   for(const [,r] of routes)if(r.teaser!==undefined)check(typeof r.teaser==='string'&&r.teaser.trim()&&r.teaser.trim().length<=100,'invalid_route_teaser',400)
+  if(part.relationship!==undefined){
+    const bond=part.relationship
+    check(typeof bond?.actor==='string'&&bond.actor.trim()&&bond.actor.length<=40&&
+      Number.isInteger(bond.firstFrom)&&Number.isInteger(bond.secondFrom)&&
+      bond.firstFrom>0&&bond.firstFrom<bond.secondFrom&&bond.secondFrom<n&&
+      Number.isInteger(bond.after)&&bond.after>0&&bond.after<part.decision.length,'invalid_relationship',400)
+    const pair=obj=>obj&&typeof obj==='object'&&!Array.isArray(obj)&&Object.keys(obj).length===2
+    check(pair(bond.scenes)&&Object.values(bond.scenes).every(pair),'invalid_relationship',400)
+    const [first,second]=Object.values(bond.scenes)
+    const scenes=[...Object.values(first),...Object.values(second)]
+    check(Object.keys(first).every(k=>Object.hasOwn(second,k))&&
+      scenes.every(lines=>paragraphs(lines)&&lines.length>=2),'invalid_relationship',400)
+    check(new Set(scenes.map(lines=>lines.join('').replace(/\s/g,''))).size===4,'repeated_relationship',400)
+  }
   if(part.payoffFrom!==undefined||routes.some(([,r])=>r.payoff!==undefined||r.payoffAfter!==undefined)){
     check(Number.isInteger(part.payoffFrom)&&part.payoffFrom>0&&part.payoffFrom<n-3,'invalid_payoff',400)
     const variants=new Set()
@@ -75,7 +89,12 @@ function publicPart(part){
   const {title,time,clueFrom,opening,previous,turn,clue,bridge,decision}=part
   const routes=Object.fromEntries(Object.entries(part.routes).map(([key,{label,title,text,teaser,payoffAfter,payoff}])=>
     [key,{label,title,text,...(teaser?{teaser}:{}),...(payoff?{payoffAfter,payoff}:{})}]))
-  return {title,time,clueFrom,opening,previous,turn,clue,bridge,decision,routes,...(part.payoffFrom?{payoffFrom:part.payoffFrom}:{})}
+  const result={title,time,clueFrom,opening,previous,turn,clue,bridge,decision,routes,...(part.payoffFrom?{payoffFrom:part.payoffFrom}:{})}
+  if(part.relationship){
+    const {actor,firstFrom,secondFrom,after,scenes}=part.relationship
+    result.relationship={actor,firstFrom,secondFrom,after,scenes}
+  }
+  return result
 }
 function chapterSummary(part,n){
   return {title:part.title.slice((n+'화. ').length).trim(),param:'e'+n,
@@ -135,6 +154,10 @@ export function demandService({withConnection,withTransaction,clob=x=>x,paused=(
         checkPart(part,n)
         check(part.clueFrom===n-3&&matches(part.previous,n-1)&&matches(part.clue,n-3),'broken_chapter_links')
         if(part.payoffFrom)check(Object.values(part.routes).every(route=>matches(route.payoff,part.payoffFrom)),'broken_chapter_links')
+        if(part.relationship){
+          const {firstFrom,secondFrom,scenes}=part.relationship
+          check(matches(scenes,firstFrom)&&Object.values(scenes).every(row=>matches(row,secondFrom)),'broken_chapter_links')
+        }
       }catch(error){
         error.details=[{episode:n}]
         throw error

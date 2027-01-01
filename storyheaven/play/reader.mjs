@@ -2,7 +2,7 @@ import {advance,validate,visible,parseData} from './engine.mjs'
 import {book,slot,episodeId,readingUrl,rememberReading} from './storage.mjs'
 import {track as logEvent} from './events.mjs'
 import {extendBooks,publicData} from './publications.mjs'
-import {alternative,completedRoutes,routeText,take,unseenChoices} from './branches.mjs'
+import {alternative,completedRoutes,decisionText,routeText,take,unseenChoices} from './branches.mjs'
 import {extras,hints} from './afterwords.mjs'
 const $=id=>document.getElementById(id), body=$('text'), actions=$('actions'),dialog=document.querySelector('dialog')
 function put(root,tag,text,cls=''){
@@ -54,7 +54,7 @@ async function start(){
   const chapters=entry.chapters??[]
   const episode=serial&&Number.isInteger(number)&&number>0&&number<=chapters.length?number:0
   const compare=serial&&id==='hunter'&&!episode&&query.has('compare')
-  let story=prologue,origin,chapter
+  let story=prologue,origin,chapter,insertedScene
   const historyKeys=[]
   const chapterUrl=(n,keys=historyKeys)=>readingUrl(entry,n,origin,keys)
   const chapterId=n=>episodeId(id,n,origin,historyKeys,chapters)
@@ -108,10 +108,12 @@ async function start(){
     const choices=routes.map(([key,route])=>({id:'take_'+key,label:route.label,to:key,set:[],...(route.teaser?{teaser:route.teaser}:{})}))
     const [via,second]=historyKeys
     const clueKey=chapter.clueFrom===0?origin:historyKeys[chapter.clueFrom-1]
+    const bond=chapter.relationship
+    const decision=bond?decisionText(chapter,historyKeys[bond.firstFrom-1],historyKeys[bond.secondFrom-1]):chapter.decision
     const lines=chapter.previous&&!chapter.clue
       ?[...chapter.opening,...chapter.previous[historyKeys.at(-1)??origin],...chapter.turn]
       :episode>=4
-      ?[...chapter.opening,...chapter.previous[historyKeys.at(-1)],...chapter.turn,...chapter.clue[clueKey],...chapter.bridge,...chapter.decision]
+      ?[...chapter.opening,...chapter.previous[historyKeys.at(-1)],...chapter.turn,...chapter.clue[clueKey],...chapter.bridge,...decision]
       :episode===3
       ?[...chapter.opening[second],...chapter.clue[via],...chapter.turn,...chapter.approach[origin],...chapter.bridge,...chapter.decision]
       :episode===2
@@ -122,6 +124,7 @@ async function start(){
       const {src,alt}=chapter.illustration??chapter.illustrations[second]
       pages.bus.blocks.unshift({type:'image',src,text:alt})
     }
+    if(bond)insertedScene={index:pages.bus.blocks.length-decision.length+bond.after,length:decision.length-chapter.decision.length}
     for(const [key,route] of routes){
       nodes[key]={ending:route.title}
       const text=routeText(route,historyKeys[chapter.payoffFrom-1])
@@ -207,7 +210,7 @@ async function start(){
       const index=scrollY<20?-1:Array.from(blocks).findIndex(el=>el.getBoundingClientRect().bottom>90)
       if(index<0){localStorage.removeItem(bookmarkKey);return}
       localStorage.setItem(bookmarkKey,JSON.stringify({run:state.runId,node:state.nodeId,index,offset:blocks[index].getBoundingClientRect().top,
-        payoff:chapter?.payoffFrom}))
+        payoff:chapter?.payoffFrom,relationship:Boolean(insertedScene)}))
     }catch{}
   }
   async function restore(){
@@ -216,6 +219,7 @@ async function start(){
       const mark=JSON.parse(localStorage.getItem(bookmarkKey))
       if(mark?.run!==current.runId||mark.node!==current.nodeId||!Number.isFinite(mark.offset))return
       let index=mark.index
+      if(insertedScene&&!current.completed&&!mark.relationship&&index>=insertedScene.index)index+=insertedScene.length
       // Bookmarks from before this scene was added use the original paragraph order.
       const oldRoute=chapter?.routes[current.endingId]
       if(oldRoute?.payoff&&!mark.payoff&&index>=oldRoute.payoffAfter){
@@ -424,6 +428,48 @@ async function start(){
       article.querySelector('small').textContent=labels[tabs.querySelector('[aria-pressed=true]').value]
     }).catch(()=>{})
   }
+  function compareRelationship(){
+    const {actor,firstFrom,secondFrom,scenes}=chapter.relationship
+    const {p,article}=sidePanel(episode+'화 · 인물의 선택',actor+'의 다른 대답')
+    const controls=put(p,'div','','relationship-controls')
+    article.before(controls)
+    const values=[historyKeys[firstFrom-1],historyKeys[secondFrom-1]]
+    const selectors=[firstFrom,secondFrom].map((n,index)=>{
+      const group=put(controls,'div','','relationship-options')
+      group.setAttribute('role','group')
+      group.setAttribute('aria-label',n+'화의 선택')
+      put(group,'small',n+'화')
+      const source=chapters[n-1]
+      const chosen=historyKeys[n-1]
+      for(const [key,text] of Object.entries(source.choices)){
+        const option=button(text,()=>{values[index]=key;read()},group)
+        option.value=key
+        if(key===chosen)option.dataset.original='true'
+      }
+      if(!source.published)get(dir+'episode-'+n+'.json').then(data=>{
+        for(const option of group.querySelectorAll('button'))option.textContent=data.routes[option.value].label
+      }).catch(()=>{})
+      return group
+    })
+    const reset=button('내 선택으로 보기',()=>{
+      values[0]=historyKeys[firstFrom-1]
+      values[1]=historyKeys[secondFrom-1]
+      read()
+    },controls)
+    const read=()=>{
+      selectors.forEach((group,i)=>{
+        for(const option of group.querySelectorAll('button'))option.setAttribute('aria-pressed',String(option.value===values[i]))
+      })
+      const same=values[0]===historyKeys[firstFrom-1]&&values[1]===historyKeys[secondFrom-1]
+      reset.disabled=same
+      article.replaceChildren()
+      put(article,'small',same?'내가 읽은 장면':'다른 가능성 · 저장 안 함')
+      for(const line of scenes[values[0]][values[1]])put(article,'div',line,'paragraph')
+      dialog.scrollTop=0
+    }
+    button('본편으로 돌아가기',()=>dialog.close(),p)
+    read()
+  }
   function refreshPaths(){
     const section=actions.querySelector('.paths')
     if(!section)return
@@ -446,6 +492,9 @@ async function start(){
     const route=chapter?.routes[state.endingId]
     if(route?.payoff){
       button(chapter.payoffFrom+'화에서 다른 선택을 했다면',()=>comparePast(route),section).className='past-choice'
+    }
+    if(chapter?.relationship){
+      button(chapter.relationship.actor+'의 다른 대답 보기',compareRelationship,section).className='relationship-choice'
     }
     bonus(section)
   }
