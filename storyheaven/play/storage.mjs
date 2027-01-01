@@ -31,8 +31,9 @@ const readingKey=item=>slot(item)+':reading'
 const validOrigin=value=>typeof value==='string'&&/^[a-zA-Z][\w-]{0,63}$/.test(value)
 
 // Choosing an ending opens another scene; only reaching its end advances the shelf.
-export function rememberReading(item,episode,origin,keys,state){
+export function rememberReading(item,episode,origin,keys,state,continuation=state.endingId){
   const record={episode,origin,keys,run:state.runId,node:state.nodeId,at:Date.now(),finished:false}
+  if(episode&&state.completed&&continuation!==state.endingId)record.continuation=continuation
   const key=readingKey(item)
   const current=stored(key)
   if(current?.run===record.run&&current.node===record.node)record.finished=current.finished===true
@@ -51,6 +52,24 @@ function stateFor(item,{episode,origin,keys}){
   if(!validOrigin(origin)||!Array.isArray(keys)||keys.length!==episode-1||
     !keys.every((key,i)=>typeof key==='string'&&Object.hasOwn(item.chapters[i].choices,key)))return
   return stored(slot({...item,storyId:episodeId(item.storyId,episode,origin,keys,item.chapters)}))
+}
+
+// A path in a shared URL isn't evidence that a reader made those choices.
+export function specialProgress(item,episode,origin,keys,special){
+  if(!special||!Array.isArray(special.requires)||special.requires.length!==3)return []
+  return special.requires.map(({episode:n,choice,hint})=>{
+    const saved=stateFor(item,{episode:n,origin,keys:keys.slice(0,n-1)})
+    const action=saved?.log?.[0]
+    const met=n>0&&n<episode&&keys[n-1]===choice&&saved?.version===item.version&&
+      saved.completed===true&&saved.endingId===choice&&saved.nodeId===choice&&saved.seq===1&&
+      Array.isArray(saved.log)&&saved.log.length===1&&action?.from==='bus'&&action.target===choice&&action.choiceId==='take_'+choice
+    return {episode:n,hint,met:Boolean(met)}
+  })
+}
+
+export const specialKey=(item,n)=>slot(item)+':special:'+n
+export function hasSpecial(item,n){
+  try{return localStorage.getItem(specialKey(item,n))==='1'}catch{return false}
 }
 
 // Earlier readers stored a trail per prologue ending, but no book-level pointer.
@@ -88,7 +107,9 @@ export function recentReading(item){
     const finished=record.finished===true&&state.completed&&validOrigin(state.endingId)
     const next=finished&&episode<item.episodeCount
     const number=next?episode+1:episode
-    const trail=next?[...keys,state.endingId]:keys
+    const outcome=record.continuation??state.endingId
+    if(next&&episode&&!Object.hasOwn(item.chapters[episode-1].choices,outcome))return
+    const trail=next?[...keys,outcome]:keys
     const from=episode?origin:state.endingId
     const label=number?number+'화':item.episodeCount?'프롤로그':'단편'
     const request=finished&&!next&&episode>0&&item.requests

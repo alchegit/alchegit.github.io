@@ -129,6 +129,13 @@ body.case,.spot {--bg:#101b29;--fg:#fff7ea;--accent:#ff974d;background:var(--bg)
 .case .side-reader .past-context{border-left:2px solid var(--accent);padding-left:12px;font-size:.9em}
 .case .paths .past-choice{padding:10px 6px;font-size:16px;border:none;color:var(--accent);text-decoration:underline;text-underline-offset:4px}
 .case .paths .relationship-choice{background:none;color:var(--accent);border-color:var(--accent)}
+.case section button.special-choice,.case .paths button.special-choice{background:#9cebd2;color:#0a382f;border:1px solid #168063;font-weight:800}
+.case .special-clues{border-top:1px solid #78828c;padding-top:8px}
+.case .special-clues summary{display:list-item;font-size:16px}
+.case .special-clues a{padding:12px 0;display:grid;gap:4px;word-break:keep-all}
+.case .special-clues a:hover small{text-decoration:underline}
+.case .special-contents{margin:0}
+.case .paths .extra-slot{display:grid}
 .case .side-reader .relationship-controls button{padding:8px 10px;font-size:15px}
 .case .side-reader .relationship-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
 .case .relationship-options small{grid-column:1/-1}

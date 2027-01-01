@@ -218,13 +218,25 @@ function previewDrafts(panel,item,round,parts){
       first=from(bond.firstFrom,bond.scenes)
       second=from(bond.secondFrom,Object.values(bond.scenes)[0])
     }
-    const choice=label(selection,'이번 화의 선택',Object.fromEntries(Object.entries(part.routes).map(([id,r])=>[id,r.label])))
+    const options=Object.fromEntries(Object.entries(part.routes).map(([id,r])=>[id,r.label]))
+    if(part.special)options.hidden='숨은 선택 · '+part.special.label
+    const choice=label(selection,'이번 화의 선택',options)
     const article=add(selection,'article','')
     function read(){
       article.replaceChildren()
       const decision=decisionText(part,first?.value,second?.value)
       const before=[...part.opening,...part.previous[prior.value],...part.turn,...part.clue[clue.value],...part.bridge,...decision]
-      const route=part.routes[choice.value]
+      const secret=part.special&&choice.value==='hidden'
+      const route=secret?part.special:part.routes[choice.value]
+      if(secret){
+        add(article,'strong','특별 결말 · 개방 조건')
+        for(const {episode,choice:key,hint} of route.requires){
+          const step=parts[episode-round.released-1]
+          add(article,'p',episode+'화 · '+step.routes[key].label+'\n단서: '+hint)
+        }
+        add(article,'small','다음 화 연결 · '+part.routes[route.continuesAs].title)
+        before.push(route.lead)
+      }
       const result=routeText(route,past?.value)
       add(article,'small',part.time+' · 공백 포함 '+[...before,...result].join('').length.toLocaleString('ko-KR')+'자')
       if(route.teaser)add(article,'p','이 길의 힌트 · '+route.teaser)
@@ -234,7 +246,17 @@ function previewDrafts(panel,item,round,parts){
     }
     if(past)past.onchange=read
     if(bond)first.onchange=second.onchange=read
-    prior.onchange=clue.onchange=choice.onchange=read
+    prior.onchange=clue.onchange=read
+    choice.onchange=()=>{
+      const secret=part.special&&choice.value==='hidden'
+      prior.disabled=clue.disabled=Boolean(secret)
+      if(past)past.disabled=Boolean(secret)
+      if(secret)for(const step of part.special.requires){
+        if(step.episode===number-1)prior.value=step.choice
+        if(step.episode===part.clueFrom)clue.value=step.choice
+      }
+      read()
+    }
     read()
   }
   episodes.onchange=chooseEpisode

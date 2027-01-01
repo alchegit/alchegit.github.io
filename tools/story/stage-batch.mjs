@@ -24,6 +24,7 @@ export function stageBatch(root,id,parts,dest){
     checkPart(part,n)
     requireValid(typeof part.time==='string'&&part.time.trim()&&keys(part.previous,n-1)&&keys(part.clue,part.clueFrom),'broken_chapter_links')
     if(part.payoffFrom)requireValid(Object.values(part.routes).every(route=>keys(route.payoff,part.payoffFrom)),'broken_chapter_links')
+    if(part.special)requireValid(part.special.requires.every(step=>Object.hasOwn(item.chapters[step.episode-1].choices,step.choice)),'broken_chapter_links')
     if(part.relationship){
       const {firstFrom,secondFrom,scenes}=part.relationship
       requireValid(keys(scenes,firstFrom)&&Object.values(scenes).every(row=>keys(row,secondFrom)),'broken_chapter_links')
@@ -34,7 +35,7 @@ export function stageBatch(root,id,parts,dest){
     item.chapters.push({param:'e'+n,title,choices})
     links.unshift('<a class="episode-link" href="../../?id='+id+'&amp;v='+item.version+'&amp;episode='+n+'">'+n+'화 · '+escape(title)+'</a>')
     const {time,clueFrom,opening,previous,turn,clue,bridge,decision,routes}=part
-    return {title:part.title,time,clueFrom,opening,previous,turn,clue,bridge,decision,routes,payoffFrom:part.payoffFrom,relationship:part.relationship}
+    return {title:part.title,time,clueFrom,opening,previous,turn,clue,bridge,decision,routes,payoffFrom:part.payoffFrom,relationship:part.relationship,special:part.special}
   })
   requireValid(html.includes('<section>')&&!fs.existsSync(dest)&&!path.resolve(dest).startsWith(path.resolve(root)+path.sep),'choose_new_preview_directory')
   fs.cpSync(root,dest,{recursive:true})

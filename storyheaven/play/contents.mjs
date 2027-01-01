@@ -1,5 +1,5 @@
-import {extendBooks} from './publications.mjs'
-import {readingUrl,recentReading} from './storage.mjs'
+import {extendBooks,publicData} from './publications.mjs'
+import {readingUrl,recentReading,hasSpecial} from './storage.mjs'
 import {extras} from './afterwords.mjs'
 import {completedRoutes} from './branches.mjs'
 
@@ -20,7 +20,7 @@ async function extraContents(section,book){
     note.replaceChildren(title)
     if(!unlocked){
       const text=document.createElement('p')
-      text.textContent=place+'에서 서로 다른 결말 두 개를 끝까지 읽으면 외전이 열립니다.'
+      text.textContent=place+'에서 '+(extra.episode?'일반 결말 두 개':'서로 다른 결말 두 개')+'를 끝까지 읽으면 외전이 열립니다.'
       note.append(text)
       return
     }
@@ -39,7 +39,34 @@ async function extraContents(section,book){
   addEventListener('storage',e=>{if(!e.key||e.key.includes(':read:'))refresh()})
 }
 
+async function specialContents(section,book){
+  for(const [i,chapter] of book.chapters.entries()){
+    const n=i+1
+    const link=section.querySelector('a[data-special="'+n+'"]')
+    if(!hasSpecial(book,n)||link)continue
+    const data=chapter.published?await publicData('/'+book.storyId+'/episodes/'+n):
+      await (await fetch('episode-'+n+'.json')).json()
+    if(!data.special||section.querySelector('a[data-special="'+n+'"]'))continue
+    const note=document.createElement('details')
+    note.className='extra-contents special-contents'
+    const title=document.createElement('summary')
+    title.textContent=n+'화 특별 결말 · '+data.special.title
+    note.append(title)
+    for(const line of data.special.text){
+      const paragraph=document.createElement('p')
+      paragraph.textContent=line
+      note.append(paragraph)
+    }
+    const row=Array.from(section.querySelectorAll('a')).find(a=>Number(new URL(a.href).searchParams.get('episode'))===n)
+    if(row){
+      row.dataset.special=n
+      row.after(note)
+    }
+  }
+}
+
 function resume(section,book){
+  specialContents(section,book).catch(()=>{})
   const last=recentReading(book)
   section.parentElement.querySelector('.resume-book')?.remove()
   for(const link of section.querySelectorAll('a')){

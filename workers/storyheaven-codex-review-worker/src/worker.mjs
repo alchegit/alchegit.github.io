@@ -205,6 +205,7 @@ async function tickInteractive(){
       error.message==="invalid_length"?"이번 회차 분량이 기준을 벗어났습니다. 이어서 제작하면 해당 회차부터 다시 씁니다.":
       error.message==="repeated_route_ending"?"두 선택의 마지막 장면이 중복됩니다. 이어서 제작하면 이번 회차를 다시 씁니다.":
       error.message==="invalid_route_teaser"?"다른 길의 힌트가 빠졌거나 중복됩니다. 이어서 제작하면 이번 회차를 다시 씁니다.":
+      /^(invalid|duplicate)_special$/.test(error.message)?"숨은 선택의 조건이나 특별 결말이 잘못 연결됐습니다. 이어서 제작하면 이번 회차를 다시 씁니다.":
       /^(invalid|repeated)_payoff$/.test(error.message)?"과거 선택에 따른 장면이 빠졌거나 겹칩니다. 이어서 제작하면 이 회차부터 다시 씁니다.":
       /^(invalid|repeated)_relationship$/.test(error.message)?"인물의 반응이 선택에 따라 달라지지 않거나 일부 장면이 비어 있습니다. 이어서 제작하면 해당 회차를 다시 씁니다.":
       /invalid_|repeated_|SyntaxError/.test(error.message+" "+error.name)?"원고 형식·선택 연결·분량을 확인한 뒤 다시 제작하세요.":"집필 연결 또는 모델 실행을 확인한 뒤 재개하세요."

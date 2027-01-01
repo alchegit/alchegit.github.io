@@ -117,6 +117,23 @@ for(let n=16;n<=20;n++){
       await assert.rejects(service.finish({...next,part:bad}),reason)
     }
   }else assert.equal(model.schema.properties.relationship,undefined)
+  if(n===20){
+    const s=model.schema.properties.special.properties
+    assert.deepEqual(s.requires.items.properties.episode.enum,[16,17,19])
+    assert.throws(()=>model.validate(part),/invalid_special/)
+    part.special={
+      label:'기관실 열쇠를 돌려준다',title:'마지막 손님',lead:'차장이 손바닥을 내밀었다.',
+      requires:[16,17,19].map((episode,i)=>({episode,choice:i?'line':'cab',hint:'당시의 열쇠 '+episode})),
+      continuesAs:'line',text:['첫 문단','다음 문단','반전','대가','마지막 문단']
+    }
+    for(const change of [s=>s.requires.pop(),s=>s.continuesAs='other',s=>s.requires[0].episode=14]){
+      const bad=structuredClone(part)
+      change(bad.special)
+      assert.throws(()=>model.validate(bad),/invalid_special/)
+      await assert.rejects(service.finish({...next,part:bad}),/invalid_special/)
+    }
+    assert.throws(()=>model.validate({...part,special:{...part.special,text:a.text}}),/duplicate_special/)
+  }else assert.equal(model.schema.properties.special,undefined)
   const repeated=structuredClone(part)
   Object.values(repeated.routes)[1].text.push(...a.text.slice(-2))
   assert.throws(()=>model.validate(repeated),/repeated_route_ending/)
@@ -132,6 +149,7 @@ assert.throws(()=>stageBatch('storyheaven/play',id,reviewed.slice(1),dest),/five
 assert.equal(stageBatch('storyheaven/play',id,reviewed,dest).episodeCount,20)
 assert.equal(JSON.parse(readFileSync(path.join(dest,'hunter/v1/episode-20.json'))).title,'20화. 테스트')
 assert.equal(JSON.parse(readFileSync(path.join(dest,'hunter/v1/episode-20.json'))).payoffFrom,11)
+assert.deepEqual(JSON.parse(readFileSync(path.join(dest,'hunter/v1/episode-20.json'))).special,reviewed[4].special)
 assert.deepEqual(JSON.parse(readFileSync(path.join(dest,'hunter/v1/episode-19.json'))).relationship,reviewed[3].relationship)
 assert.equal((await service.list())[0].phase,'review')
 assert.deepEqual(await service.publications(),[])
@@ -152,6 +170,10 @@ const replaceLast=part=>db.prepare('update sh_story_parts set manuscript=? where
 replaceLast({...revision,previous:{wrong:['앞'],key:['뒤']}})
 await assert.rejects(approve((await service.review(id,released)).reviewKey),e=>e.details?.[0].episode===20)
 replaceLast({...revision,payoffFrom:10})
+await assert.rejects(approve((await service.review(id,released)).reviewKey),e=>e.details?.[0].episode===20)
+const badSpecial=structuredClone(revision)
+badSpecial.special.requires[1].choice='unknown'
+replaceLast(badSpecial)
 await assert.rejects(approve((await service.review(id,released)).reviewKey),e=>e.details?.[0].episode===20)
 replaceLast(revision)
 const replaceBond=part=>db.prepare('update sh_story_parts set manuscript=? where episode_no=19').run(JSON.stringify(part))
@@ -179,6 +201,7 @@ const lastPart=await service.publishedEpisode(id,20)
 assert.equal(lastPart.payoffFrom,11)
 assert.deepEqual((await service.publishedEpisode(id,19)).relationship,reviewed[3].relationship)
 assert.deepEqual(lastPart.routes,revision.routes)
+assert.deepEqual(lastPart.special,revision.special)
 await assert.rejects(service.publishedEpisode(id,21),/unknown_episode/)
 assert.equal(opened.released,20)
 assert.equal(opened.count,0)
@@ -300,6 +323,13 @@ try{
   for(const lines of [Object.values(reviewed[4].previous)[1],Object.values(reviewed[4].clue)[1],Object.values(reviewed[4].routes)[1].text])
     assert.ok(shown.includes(lines[0]))
   assert.ok(await article.evaluate(el=>el.getBoundingClientRect().right<=innerWidth))
+  await selects.last().selectOption('hidden')
+  assert.match(await article.innerText(),/특별 결말 · 개방 조건/)
+  assert.match(await article.innerText(),/마지막 문단/)
+  assert.equal(await selects.nth(1).inputValue(),'line')
+  assert.ok(await selects.nth(1).isDisabled())
+  await selects.last().selectOption('cab')
+  assert.ok(await selects.nth(1).isEnabled())
   await selects.first().scrollIntoViewIfNeeded()
   await p.screenshot({path:'test-results/demand-preview.png'})
   let decision

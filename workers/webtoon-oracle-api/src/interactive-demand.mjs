@@ -52,10 +52,19 @@ export function checkPart(part,n){
   check(part.previous&&Object.keys(part.previous).length===2&&Object.values(part.previous).every(paragraphs),'invalid_previous',400)
   check(Number.isInteger(part.clueFrom)&&part.clueFrom>0&&part.clueFrom<n&&part.clue&&Object.keys(part.clue).length===2&&Object.values(part.clue).every(paragraphs),'invalid_clue',400)
   const routes=Object.entries(part.routes||{})
-  check(!Object.hasOwn(part.routes||{},'bus'),'reserved_route',400)
+  check(!Object.hasOwn(part.routes||{},'bus')&&!(part.special&&Object.hasOwn(part.routes||{},'hidden')),'reserved_route',400)
   check(routes.length===2&&routes.every(([id,r])=>/^[a-z][a-z0-9_]{1,24}$/.test(id)&&r&&typeof r.title==='string'&&r.title.trim()&&typeof r.label==='string'&&r.label.trim()&&paragraphs(r.text)),'invalid_routes',400)
   check(routes[0][1].label!==routes[1][1].label&&JSON.stringify(routes[0][1].text)!==JSON.stringify(routes[1][1].text),'duplicate_routes',400)
   for(const [,r] of routes)if(r.teaser!==undefined)check(typeof r.teaser==='string'&&r.teaser.trim()&&r.teaser.trim().length<=100,'invalid_route_teaser',400)
+  if(part.special!==undefined){
+    const s=part.special
+    const short=x=>typeof x==='string'&&x.trim()&&x.length<=200
+    check(n%5===0&&short(s?.label)&&short(s.title)&&short(s.lead)&&paragraphs(s.text)&&s.text.length>=3&&
+      typeof s.continuesAs==='string'&&Object.hasOwn(part.routes,s.continuesAs)&&
+      Array.isArray(s.requires)&&s.requires.length===3&&s.requires.every((step,i)=>
+        step?.episode===n-[4,3,1][i]&&short(step.choice)&&short(step.hint)),'invalid_special',400)
+    check(routes.every(([,r])=>r.label!==s.label&&r.title!==s.title&&r.text.join('').trim()!==s.text.join('').trim()),'duplicate_special',400)
+  }
   if(part.relationship!==undefined){
     const bond=part.relationship
     check(typeof bond?.actor==='string'&&bond.actor.trim()&&bond.actor.length<=40&&
@@ -90,6 +99,10 @@ function publicPart(part){
   const routes=Object.fromEntries(Object.entries(part.routes).map(([key,{label,title,text,teaser,payoffAfter,payoff}])=>
     [key,{label,title,text,...(teaser?{teaser}:{}),...(payoff?{payoffAfter,payoff}:{})}]))
   const result={title,time,clueFrom,opening,previous,turn,clue,bridge,decision,routes,...(part.payoffFrom?{payoffFrom:part.payoffFrom}:{})}
+  if(part.special){
+    const {label,title,lead,text,continuesAs,requires}=part.special
+    result.special={label,title,lead,text,continuesAs,requires:requires.map(({episode,choice,hint})=>({episode,choice,hint}))}
+  }
   if(part.relationship){
     const {actor,firstFrom,secondFrom,after,scenes}=part.relationship
     result.relationship={actor,firstFrom,secondFrom,after,scenes}
@@ -154,6 +167,7 @@ export function demandService({withConnection,withTransaction,clob=x=>x,paused=(
         checkPart(part,n)
         check(part.clueFrom===n-3&&matches(part.previous,n-1)&&matches(part.clue,n-3),'broken_chapter_links')
         if(part.payoffFrom)check(Object.values(part.routes).every(route=>matches(route.payoff,part.payoffFrom)),'broken_chapter_links')
+        if(part.special)check(part.special.requires.every(step=>Object.hasOwn(chapters[step.episode-1].choices,step.choice)),'broken_chapter_links')
         if(part.relationship){
           const {firstFrom,secondFrom,scenes}=part.relationship
           check(matches(scenes,firstFrom)&&Object.values(scenes).every(row=>matches(row,secondFrom)),'broken_chapter_links')
