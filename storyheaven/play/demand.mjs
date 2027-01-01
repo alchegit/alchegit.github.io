@@ -19,7 +19,7 @@ function action(root,name,fn){
 }
 const range=r=>(r.released+1)+'~'+(r.released+5)+'화'
 let auth
-function initAuth(){
+export function initAuth(){
   if(!auth)auth=(async()=>{
     if(!window.supabase){
       const script=document.createElement('script')

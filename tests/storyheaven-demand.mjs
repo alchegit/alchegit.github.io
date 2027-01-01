@@ -1,4 +1,5 @@
 import {createTrial} from '../tools/story/demand-trial.mjs'
+import {choiceStatsService,loadChoiceCatalog} from '../workers/webtoon-oracle-api/src/choice-stats.mjs'
 import {readFileSync} from 'node:fs'
 import assert from 'node:assert/strict'
 import {interactiveBooks,prepareChapter,submitChapter} from '../workers/storyheaven-codex-review-worker/src/interactive.mjs'
@@ -7,7 +8,11 @@ import {stageBatch} from '../tools/story/stage-batch.mjs'
 import {mkdtempSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import path from 'node:path'
-const {db,service}=createTrial()
+const {db,service,transaction}=createTrial()
+const choices=choiceStatsService({
+  books:await loadChoiceCatalog(JSON.parse(readFileSync('storyheaven/play/catalog.json')),new URL('../storyheaven/play/',import.meta.url)),
+  secret:'trial',publishedEpisode:service.publishedEpisode,withConnection:transaction,withTransaction:transaction
+})
 const id='hunter',released=15
 assert.equal((await interactiveBooks('storyheaven/play')).filter(b=>b.released===5).length,2)
 let reports=0
@@ -154,6 +159,8 @@ assert.deepEqual(JSON.parse(readFileSync(path.join(dest,'hunter/v1/episode-19.js
 assert.equal((await service.list())[0].phase,'review')
 assert.deepEqual(await service.publications(),[])
 await assert.rejects(service.publishedEpisode(id,16),/unknown_episode/)
+const future={id,episode:16,version:1,fork:'bus',size:2}
+await assert.rejects(choices.summary(future),/unknown_episode/)
 const beforeRevision=await service.review(id,released)
 await assert.rejects(manage('published'),/review_changed/)
 assert.equal(await service.claim(),null)
@@ -194,6 +201,9 @@ const publications=await service.publications()
 assert.equal(publications[0].chapters.length,5)
 assert.ok(!JSON.stringify(publications).includes('opening'))
 const publicEpisode=await service.publishedEpisode(id,16)
+assert.deepEqual(await choices.summary(future),{ready:false,minimum:5})
+assert.equal((await choices.record(future,'member',{consent:true,choice:'take_cab'})).accepted,true)
+assert.equal((await choices.record({...future,episode:20,size:3},'member',{consent:true,choice:'take_hidden'})).accepted,true)
 assert.equal(publicEpisode.title,reviewed[0].title)
 assert.equal(Object.values(publicEpisode.routes)[0].teaser,Object.values(reviewed[0].routes)[0].teaser)
 assert.equal((await service.publishedEpisode(id,20)).title,revision.title)

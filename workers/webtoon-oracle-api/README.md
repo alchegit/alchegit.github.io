@@ -23,6 +23,8 @@ The application listens on `127.0.0.1` by default so the public entry point rema
 
 ## Setup
 
+Choice percentages use `oracle/20270102-choice-stats.sql`. Mirror the public catalog and its static `story.json` and `episode-N.json` files (including standalones) under `play/` before restarting the API. The API reads the IDs at startup. A published DB chapter is resolved from the publication service. GET returns only aggregate percentages after five participants. POST requires an authenticated member and explicit consent; the first choice per member and fork is immutable, including across changes in the number of options. Changing the security hash secret changes the deduplication tags.
+
 For interactive releases, apply `oracle/20270101-interactive-demand.sql` after the serial runtime schema. Standalone deployments need a copy of `storyheaven/play/catalog.json` at `play/catalog.json` under this package before restarting the API. The worker uses the same base catalog and static episodes. Subsequent five-episode batches are served from approved database rows; never copy unapproved drafts into either static directory.
 
 The current serial dispatcher requires `20260920-storyheaven-queue-runtime.sql` before deploying the API. It persists the global pause independently of schedule switches, preserves the current work group, and serializes claims with a database row lock. Deploy the API heartbeat endpoint before updating the review worker. Apply `20260920-storyheaven-comment-reports.sql` for comment moderation, and `20260920-storyheaven-pilot-continuation.sql` to default completed pilots without explicit controls to operator-requested continuation. Existing explicit story controls are preserved. Run `npm run check:queue` for queue-state regressions.

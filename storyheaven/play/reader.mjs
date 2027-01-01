@@ -301,6 +301,12 @@ async function start(){
   apply()
   $('prefs').onclick=()=>{
     const p=panel('독서 설정')
+    if(!compare){
+      const group=put(p,'div','','choice-settings')
+      import('./choice-stats.mjs').then(({participation})=>{
+        if(group.isConnected)participation(group)
+      }).catch(()=>{})
+    }
     if(entry.requests&&!compare){
       const opt=put(put(p,'label','회원 독서 통계 전송 (선택)'),'input','')
       opt.type='checkbox'
@@ -635,13 +641,13 @@ async function start(){
     state=next
     if(store.memory&&!compare)$('warning').textContent='이 기기에는 진행 상황이 저장되지 않습니다.'
     if(event==='choice_commit')track(event,m,state,extra)
-    render()
+    render(event)
     if(event&&event!=='choice_commit')track(event,m,state,extra)
     if(state.completed&&transitioned)track('ending_reached',m,state)
     // The old buttons are detached; the newly rendered choices are ready now.
     busy=false
   }
-  function render(){
+  function render(event){
     stopReading?.()
     endObserver?.disconnect()
     markFinished=null
@@ -657,6 +663,13 @@ async function start(){
     put(body,'small',scene.time+'  /  '+(special&&s.endingId==='hidden'?'특별 결말':episode?'1부':m.genre))
     const heading=put(body,'h1',scene.title)
     heading.tabIndex=-1
+    const lastStep=s.log.at(-1)
+    if(!compare&&lastStep&&lastStep.choiceId!=='continue'&&(event==='choice_commit'||!event)){
+      const area=put(body,'aside','','choice-summary')
+      import('./choice-stats.mjs').then(({showChoiceStats})=>{
+        showChoiceStats(area,entry,episode,lastStep,g.nodes[lastStep.from].choices,event==='choice_commit')
+      }).catch(()=>area.remove())
+    }
     if(!s.seq&&!episode){
       const picture=put(body,'picture','',entry.portrait?'dual-cover':'')
       if(entry.portrait){

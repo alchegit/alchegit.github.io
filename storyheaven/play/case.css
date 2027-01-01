@@ -17,6 +17,24 @@ body.case,.spot {--bg:#101b29;--fg:#fff7ea;--accent:#ff974d;background:var(--bg)
   .case header :is(a,button){padding-inline:4px;white-space:nowrap}
 }
 .case main{padding-block:28px 68px}
+.case .choice-summary{margin:-8px 0 22px;min-height:46px;border-block:1px solid #78828c;font:15px/1.55 system-ui,sans-serif;word-break:keep-all}
+.case .choice-stats summary{padding:10px 0;display:list-item}
+.case .choice-stats summary span{font-size:15px}
+.case .choice-summary div,.case .choice-summary p{margin:0}
+.case .choice-summary .choice-results{display:grid;gap:14px;padding:4px 0 16px}
+.case .choice-summary .choice-row{display:grid;grid-template-columns:minmax(0,1fr) 3.2em;gap:5px 12px}
+.case .choice-row b{text-align:right}
+.case .choice-row progress{grid-column:1/-1;width:100%;height:9px;accent-color:#71879b}
+.case .choice-row.mine{font-weight:bold;color:var(--accent)}
+.case .choice-row.mine progress{accent-color:var(--accent)}
+.case .choice-consent label{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;font:700 15px system-ui;cursor:pointer}
+.case .choice-consent input{width:20px;height:20px;accent-color:var(--accent)}
+.case .choice-consent :is(button,a),.case .choice-results button{font:700 15px system-ui;color:var(--accent);text-align:left;text-decoration:underline;text-underline-offset:4px;background:none;padding-inline:0}
+.case .choice-consent a{font-size:14px;font-weight:400;padding-block:12px}
+.case .choice-consent:has(small:empty) a{display:none}
+.case .choice-summary .choice-settings{border-top:1px solid #78828c;padding:6px 0}
+.case .choice-consent small,.case .choice-summary small{font:14px/1.6 system-ui;color:var(--fg);margin:0 0 8px}
+.case .choice-consent small:empty,.case .choice-summary small:empty{display:none}
 .case article div,.case main p,.case dialog p{margin:1.25em 0;white-space:pre-line}
 .case img,.case audio{width:100%;height:auto;display:block;margin:16px auto;object-fit:contain}
 .case img.pilot-cover{max-width:390px;aspect-ratio:2/3}

@@ -3,9 +3,13 @@ import http from 'node:http'
 import {randomUUID} from 'node:crypto'
 import {readFileSync,existsSync} from 'node:fs'
 import {createTrial} from './demand-trial.mjs'
+import {choiceStatsService,loadChoiceCatalog} from '../../workers/webtoon-oracle-api/src/choice-stats.mjs'
 const trial=createTrial(),{service}=trial
 const port=Number(process.argv[2]||4191),host='127.0.0.1:'+port,nonce=randomUUID()
-const catalog=JSON.parse(readFileSync('storyheaven/play/catalog.json','utf8')).filter(b=>b.requests)
+const books=JSON.parse(readFileSync('storyheaven/play/catalog.json','utf8'))
+const catalog=books.filter(b=>b.requests)
+const stats=choiceStatsService({books:await loadChoiceCatalog(books,new URL('../../storyheaven/play/',import.meta.url)),
+  secret:nonce,publishedEpisode:service.publishedEpisode,withConnection:trial.transaction,withTransaction:trial.transaction})
 const readers=Array.from({length:5},(_,i)=>'독자 '+(i+1))
 async function register(){
   for(const b of catalog)await service.manage(b.storyId,{released:b.episodeCount,action:'register',target:b.storyId==='hunter'?3:5})
@@ -89,9 +93,13 @@ http.createServer(async(req,res)=>{
     const id=path.split('/').at(-1)
     let data
     if(path==='reset'){
-      trial.db.exec('delete from sh_story_requests;delete from sh_story_rounds')
+      trial.db.exec('delete from sh_story_requests;delete from sh_story_rounds;delete from sh_choice_votes')
       await register()
       data={ok:true}
+    }else if(path.includes('/choices/')){
+      const [id,,version,episode,fork,size]=path.split('/').slice(-6)
+      const point={id,version:Number(version),episode:Number(episode),fork,size:Number(size)}
+      data=body?await stats.record(point,member,body):await stats.summary(point)
     }else if(path.endsWith('/publications'))data=await service.publications()
     else if(path.endsWith('/metrics'))data=[]
     else if(!body)data=await service.list(member,admin)

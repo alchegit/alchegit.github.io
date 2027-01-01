@@ -59,7 +59,7 @@ try{
     await heading.waitFor()
     assert.equal(await heading.textContent(),'돌아온 사번')
     await p.locator('#clues').click()
-    await p.locator('summary').click()
+    await p.locator('#panel summary').click()
     await p.keyboard.press('Escape')
     assert.equal(await p.evaluate(()=>document.activeElement.id),'clues')
     for(let i=0;i<4;i++)await click()

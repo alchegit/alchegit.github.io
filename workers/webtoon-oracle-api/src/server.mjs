@@ -31,6 +31,7 @@ import {
 } from "./serial-service.mjs";
 import { createStoryHeavenCoverService } from "./story-cover.mjs";
 import { demandService } from "./interactive-demand.mjs";
+import { choiceStatsService, loadChoiceCatalog } from "./choice-stats.mjs";
 import { hasCommentProfanity, publicCommentBody, createCommentModerationService } from "./comment-moderation.mjs";
 
 const commentModeration = createCommentModerationService({ withConnection, withTransaction, randomId });
@@ -224,6 +225,12 @@ const demand = demandService({
   clob: val => ({val,type:oracledb.CLOB}),
   paused: () => storyHeavenSerialEmergencyPaused || !config.storyHeavenSerialEngineEnabled
 });
+const choiceBooks = await loadChoiceCatalog(interactiveCatalog,new URL("../play/",import.meta.url))
+  .catch(()=>loadChoiceCatalog(interactiveCatalog,new URL("../../../storyheaven/play/",import.meta.url)))
+  .catch(()=>{console.warn("[storyheaven] choice catalog unavailable");return new Map()});
+const choiceStats = choiceStatsService({
+  books:choiceBooks,publishedEpisode:demand.publishedEpisode,withConnection,withTransaction,secret:config.securityHashSecret
+});
 let storyHeavenSerialPauseRetryTimer = null;
 
 async function processStoryHeavenSerialDue() {
@@ -379,6 +386,10 @@ app.get("/api/storyheaven/interactive/publications",
   respondDemand(()=>demand.publications()));
 app.get("/api/storyheaven/interactive/:id/episodes/:num",
   respondDemand(req=>demand.publishedEpisode(req.params.id,Number(req.params.num))));
+const choicePath="/api/storyheaven/interactive/:id/choices/:version/:episode/:fork/:size";
+const choicePoint=({id,version,episode,fork,size})=>({id,version:Number(version),episode:Number(episode),fork,size:Number(size)});
+app.get(choicePath,respondDemand(req=>choiceStats.summary(choicePoint(req.params))));
+app.post(choicePath,requireUser,requireJsonBody,respondDemand(req=>choiceStats.record(choicePoint(req.params),req.user.id,req.body)));
 app.post("/api/storyheaven/interactive/:id", requireUser, requireJsonBody,
   respondDemand(req=>demand.request(req.params.id,req.user.id,req.body)));
 app.post("/api/storyheaven/interactive/:id/read", requireUser, requireJsonBody,
