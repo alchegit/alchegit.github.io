@@ -1,6 +1,7 @@
 import {advance,validate,visible,parseData} from './engine.mjs'
 import {book,slot,episodeId} from './storage.mjs'
 import {track as logEvent} from './events.mjs'
+import {extendBooks,publicData} from './publications.mjs'
 const $=id=>document.getElementById(id), body=$('text'), actions=$('actions'),dialog=document.querySelector('dialog')
 function put(root,tag,text,cls=''){
   const node=document.createElement(tag)
@@ -33,11 +34,22 @@ async function start(){
   }catch{}
   if(!entry||!/^[-\w]+$/.test(id))throw Error()
   const dir=id+'/v'+entry.version+'/'
+  const number=Number(query.get('episode'))
+  const originalCount=entry.episodeCount
+  const update=entry.requests?extendBooks([entry]).catch(()=>false):null
   const prologue=await get(dir+'story.json')
+  if(update&&number>originalCount){
+    const loaded=await update
+    if(number>entry.episodeCount){
+      body.textContent=loaded===false?'추가 연재 목록에 연결하지 못했습니다. 잠시 후 다시 확인해 주세요.':number+'화는 아직 공개되지 않았습니다.'
+      button('다시 확인',()=>location.reload())
+      put(actions,'a','기존 회차 보기').href=dir
+      return
+    }
+  }
   if(prologue.meta.storyId!==id||prologue.meta.version!==entry.version)throw Error()
   const serial=entry.episodeCount>0&&entry.chapters?.length===entry.episodeCount
   const chapters=entry.chapters??[]
-  const number=Number(query.get('episode'))
   const episode=serial&&Number.isInteger(number)&&number>0&&number<=chapters.length?number:0
   const compare=serial&&id==='hunter'&&!episode&&query.has('compare')
   let story=prologue,origin,chapter
@@ -50,7 +62,17 @@ async function start(){
   const chapterId=n=>episodeId(id,n,origin,historyKeys,chapters)
   const trailKey=()=>slot(prologue.meta)+':trail:'+origin
   if(episode){
-    chapter=await get(dir+'episode-'+episode+'.json')
+    if(chapters[episode-1].published){
+      try{
+        chapter=await publicData('/'+id+'/episodes/'+episode)
+        if(!chapter?.title?.startsWith(episode+'화. '))throw Error()
+      }catch{
+        body.textContent=episode+'화 원고를 불러오지 못했습니다. 선택 기록은 유지됩니다.'
+        button('다시 확인',()=>location.reload())
+        put(actions,'a','회차 목록').href=dir
+        return
+      }
+    }else chapter=await get(dir+'episode-'+episode+'.json')
     const prior=book(prologue)
     const previous=query.get('from')||(!prior.damaged&&prior.state.endingId)
     origin=prologue.graph.nodes[previous]?.ending?previous:'new'
@@ -346,7 +368,15 @@ async function start(){
       if(chapters[episode])put(actions,'a',(episode+1)+'화 읽기 · '+chapters[episode].title,'episode-link').href=chapterUrl(episode+1,[...historyKeys,s.endingId])
       else if(entry.requests&&episode%5===0){
         const panel=put(actions,'div','연재 요청 확인 중…')
-        import('./demand.mjs').then(({showRequest})=>showRequest(panel,entry))
+        Promise.all([update,import('./demand.mjs')]).then(([, {showRequest}])=>{
+          if(!panel.isConnected)return
+          if(!chapters[episode])return showRequest(panel,entry)
+          const next=document.createElement('a')
+          next.className='episode-link'
+          next.textContent=(episode+1)+'화 읽기 · '+chapters[episode].title
+          next.href=chapterUrl(episode+1,[...historyKeys,s.endingId])
+          panel.replaceWith(next)
+        })
           .catch(()=>{panel.textContent='요청 현황을 불러오지 못했습니다. 새로고침해 주세요.'})
       }else put(actions,'small','다음 화 준비 중')
       const other=g.nodes.bus.choices.find(c=>c.to!==s.nodeId)

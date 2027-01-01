@@ -25,14 +25,26 @@ export async function submitChapter(send,signal){
   }
 }
 
-export async function prepareChapter(root,{job,parts}){
+export async function prepareChapter(root,{job,parts,previous:published}){
   const {id,released}=job
   if(!/^[a-z][a-z0-9-]{0,63}$/.test(id)||!Number.isInteger(released)||parts.length!==job.parts)throw Error('invalid_job')
   const read=async name=>JSON.parse(await readFile(path.join(root,name+'.json'),'utf8'))
-  const book=(await read('catalog')).find(item=>item.storyId===id&&item.episodeCount===released)
+  const book=(await read('catalog')).find(item=>item.storyId===id&&item.episodeCount<=released)
   if(!book||!Number.isSafeInteger(book.version))throw Error('catalog_mismatch')
+  if(book.episodeCount<released){
+    for(const batch of published?.list??[]){
+      if(batch.storyId===id&&batch.base===book.chapters.length)book.chapters.push(...batch.chapters)
+    }
+    if(book.chapters.length!==released||published?.parts?.length!==5)throw Error('catalog_mismatch')
+  }
   const n=released+parts.length+1
-  const part=async no=>no>released?parts[no-released-1]:read(id+'/v'+book.version+'/episode-'+no)
+  const part=async no=>{
+    if(no>released)return parts[no-released-1]
+    if(no<=book.episodeCount)return read(id+'/v'+book.version+'/episode-'+no)
+    const chapter=published.parts[no-released+4]
+    if(!chapter?.title.startsWith(no+'화. '))throw Error('catalog_mismatch')
+    return chapter
+  }
   const previous=await part(n-1)
   const clueFrom=n-3
   const earlier=await part(clueFrom)

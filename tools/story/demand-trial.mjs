@@ -24,6 +24,7 @@ export function createTrial(){
     tail=p.catch(()=>{})
     return p
   }
-  const service=demandService({withConnection:transaction,withTransaction:transaction})
+  const catalog=JSON.parse(readFileSync('storyheaven/play/catalog.json','utf8'))
+  const service=demandService({withConnection:transaction,withTransaction:transaction,catalog})
   return {service,db}
 }

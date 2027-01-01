@@ -23,6 +23,8 @@ The application listens on `127.0.0.1` by default so the public entry point rema
 
 ## Setup
 
+For interactive releases, apply `oracle/20270101-interactive-demand.sql` after the serial runtime schema. Standalone deployments need a copy of `storyheaven/play/catalog.json` at `play/catalog.json` under this package before restarting the API. The worker uses the same base catalog and static episodes. Subsequent five-episode batches are served from approved database rows; never copy unapproved drafts into either static directory.
+
 The current serial dispatcher requires `20260920-storyheaven-queue-runtime.sql` before deploying the API. It persists the global pause independently of schedule switches, preserves the current work group, and serializes claims with a database row lock. Deploy the API heartbeat endpoint before updating the review worker. Apply `20260920-storyheaven-comment-reports.sql` for comment moderation, and `20260920-storyheaven-pilot-continuation.sql` to default completed pilots without explicit controls to operator-requested continuation. Existing explicit story controls are preserved. Run `npm run check:queue` for queue-state regressions.
 
 1. Before starting Oracle or the API, set `Asia/Seoul`, enable `chronyd`, and confirm that `chronyc tracking` reports a synchronized clock. `scripts/install-rocky8.sh` performs this setup. Run `npm run time:check` after Oracle is available; host and database UTC drift must remain within 120 seconds.

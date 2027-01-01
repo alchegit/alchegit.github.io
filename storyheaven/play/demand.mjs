@@ -1,3 +1,5 @@
+import {extendBooks} from './publications.mjs'
+
 const url='/api/storyheaven/interactive'
 const states={open:'요청 모집 중',queued:'연재 확정 · 제작 대기',writing:'연재 확정 · 집필 중',review:'공개 전 검수 중',paused:'제작 일시 정지',failed:'제작 재개 준비 중',ended:'완결',published:'공개 완료'}
 function add(parent,tag,text){
@@ -39,6 +41,12 @@ export async function showRequest(root,entry){
   async function load(){
     try{
       const rounds=await common.api(url,{timeoutMs:6000})
+      if(rounds.some(r=>r.id===entry.storyId&&r.released>entry.episodeCount)){
+        root.replaceChildren()
+        add(root,'strong','다음 이야기가 공개됐습니다.')
+        action(root,'새 회차 불러오기',()=>location.reload())
+        return
+      }
       const row=rounds.find(r=>r.id===entry.storyId&&r.released===entry.episodeCount)
       if(!row)throw Error('unknown_round')
       render(row)
@@ -209,9 +217,12 @@ export async function showOperator(root,api){
       api(endpoint,{timeoutMs:8000}),
       api(endpoint+'/status',{timeoutMs:5000}).catch(()=>null)
     ])
+    const staticCounts=new Map(catalog.map(b=>[b.storyId,b.episodeCount]))
+    const synced=await extendBooks(catalog,api).then(()=>true,()=>false)
     if(root.requestVersion!==version)return
     root.replaceChildren()
     add(root,'p',writerStatus(status))
+    if(!synced)add(root,'p','추가 연재 목록을 읽지 못했습니다. 새로고침 후 다시 확인하세요.')
     action(root,'새로고침',()=>showOperator(root,api))
     for(const item of catalog.filter(c=>c.requests&&c.episodeCount>0&&c.episodeCount%5===0&&!rows.some(row=>row.id===c.storyId))){
       action(root,item.title+' · 요청 모집 시작',async e=>{
@@ -224,26 +235,32 @@ export async function showOperator(root,api){
     }
     for(const r of rows){
       const item=catalog.find(b=>b.storyId===r.id)
+      let reviewKey,publish
       const row=add(root,'div','')
       row.className='demand-row'
       add(row,'strong',(item?.title||r.id)+' · '+range(r)+' · '+(r.phase==='failed'?'집필 중단':states[r.phase]))
       add(row,'div','요청 '+r.count+' / '+r.goal+'명 · 집필 완료 '+r.parts+' / 5편')
-      if(status?.books?.length&&!['ended','published'].includes(r.phase)&&!status.books.some(b=>b.id===r.id&&b.released===item?.episodeCount))
+      if(status?.books?.length&&!['ended','published'].includes(r.phase)&&!status.books.some(b=>b.id===r.id&&b.released===staticCounts.get(r.id)))
         add(row,'p','집필 서버에 현재 공개 회차가 없습니다. 작품 폴더를 갱신하세요.')
       if(r.parts){
         const preview=add(row,'details','')
         preview.className='draft-preview'
-        add(preview,'summary','비공개 원고 미리보기 · '+r.parts+'편')
+        add(preview,'summary',(r.phase==='published'?'공개 원고 보기':'비공개 원고 미리보기')+' · '+r.parts+'편')
         const content=add(preview,'div','')
         preview.ontoggle=async()=>{
           if(!preview.open||content.querySelector('article'))return
           content.textContent='원고 확인 중…'
           try{
-            const parts=await api(endpoint+'/'+r.id+'/'+r.released,{timeoutMs:15000})
+            const data=await api(endpoint+'/'+r.id+'/'+r.released+'?review=1',{timeoutMs:15000})
+            const parts=data.parts??data
             if(!content.isConnected)return
             if(!parts.length)throw Error()
             content.replaceChildren()
             previewDrafts(content,item,r,parts)
+            if(publish&&parts.length===5&&data.reviewKey){
+              reviewKey=data.reviewKey
+              publish.disabled=false
+            }
           }catch{content.textContent='원고를 읽지 못했습니다. 닫았다가 다시 열어 주세요.'}
         }
       }
@@ -266,11 +283,16 @@ export async function showOperator(root,api){
         row.querySelectorAll('button').forEach(b=>b.disabled=true)
         const note=add(row,'p','처리 중…')
         try{
-          await api(endpoint+'/'+r.id,{method:'POST',body:{action,target,from,released:r.released},timeoutMs:8000})
+          await api(endpoint+'/'+r.id,{method:'POST',body:{action,target,from,released:r.released,reviewKey:action==='published'?reviewKey:undefined},timeoutMs:15000})
           await showOperator(root,api)
         }catch(e){
           row.querySelectorAll('button').forEach(b=>b.disabled=false)
-          note.textContent=e.status===409?'작업 상태가 바뀌었습니다. 새로고침해 현재 단계를 확인하세요.':'처리 결과를 확인하지 못했습니다. 새로고침 후 다시 시도하세요.'
+          if(publish)publish.disabled=!reviewKey||e.message==='review_changed'
+          note.textContent=e.details?.[0]?.episode?e.details[0].episode+'화의 원고 형식이나 선택 연결을 확인하세요. 공개하지 않았습니다.':
+            e.message==='review_changed'?'미리 본 뒤 원고가 바뀌었습니다. 새로고침 후 다시 검수하세요.':
+            e.message==='catalog_mismatch'?'공개 회차와 서버의 작품 목록이 다릅니다. 이전 회차를 확인하세요.':
+            e.message==='serial_system_paused'?'전체 중지 중입니다. 시스템을 시작한 후 공개하세요.':
+            e.status===409?'작업 상태가 바뀌었습니다. 새로고침해 현재 단계를 확인하세요.':'처리 결과를 확인하지 못했습니다. 새로고침 후 다시 시도하세요.'
         }
       }
       if(r.phase==='open'){
@@ -294,9 +316,17 @@ export async function showOperator(root,api){
         }catch{add(row,'p','원고를 가져오지 못했습니다.')}
       })
       if(r.phase==='review'){
-        if(item?.episodeCount===r.released+5)action(row,'공개 확인 · 다음 모집 시작',()=>send('published'))
-        else {
-          add(row,'p','다섯 편을 검수하고 사이트에 게시하면 다음 모집을 열 수 있습니다.')
+        if(synced&&item?.episodeCount===r.released&&!status?.paused){
+          const goal=add(add(row,'label','다음 모집 목표 '),'input','')
+          goal.type='number';goal.min=1;goal.max=100000;goal.step=1;goal.required=true;goal.value=r.goal
+          publish=action(row,range(r)+' 승인 및 공개',()=>{
+            if(reviewKey&&goal.reportValidity()&&confirm(item.title+' '+range(r)+'를 모두 공개하고, 다음 다섯 편의 연재 요청을 '+goal.value+'명 목표로 받습니다. 공개할까요?'))send('published',goal.valueAsNumber)
+          })
+          publish.disabled=true
+          add(row,'p','미리보기에서 원고를 확인한 뒤 공개할 수 있습니다.')
+        }else if(status?.paused)add(row,'p','전체 중지 중입니다. 시스템을 시작한 후 공개하세요.')
+        else add(row,'p','공개 회차를 확인할 수 없습니다. 새로고침 후 다시 확인하세요.')
+        if(item?.episodeCount===r.released){
           const select=add(row,'select','')
           select.setAttribute('aria-label','다시 쓸 첫 회차')
           for(let i=1;i<=5;i++)select.add(new Option((r.released+i)+'화부터',r.released+i))

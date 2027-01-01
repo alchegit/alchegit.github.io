@@ -1,5 +1,6 @@
 import {slot} from './storage.mjs'
 import {track} from './events.mjs'
+import {extendBooks} from './publications.mjs'
 async function home(){
   if(!window.storyFeatures?.home||!window.storyFeatures.reader)return
   const catalog=await (await fetch('./play/catalog.json')).json()
@@ -47,9 +48,16 @@ async function home(){
   const cta=add(hero,'a','사건 시작하기')
   cta.className='start'
   cta.href='./play/?id='+m.storyId
-  if(m.chapters){
+  let latestLink
+  function refreshLatest(){
     const latest=m.chapters.length
-    add(hero,'a','최신 '+latest+'화 · '+m.chapters.at(-1).title+' →').href=link(m)+'&episode='+latest
+    latestLink.textContent='최신 '+latest+'화 · '+m.chapters.at(-1).title+' →'
+    latestLink.href=link(m)+'&episode='+latest
+    hero.querySelector('small:last-of-type').textContent='무료 연재　·　프롤로그 + '+latest+'화'
+  }
+  if(m.chapters){
+    latestLink=add(hero,'a','')
+    refreshLatest()
     add(hero,'a','1화부터 읽기 →').href=link(m)+'&episode=1'
   }
   document.querySelector('main').prepend(hero)
@@ -85,6 +93,11 @@ async function home(){
     }
   }
   update()
+  extendBooks(catalog).then(()=>{
+    if(!catalog.some(b=>b.chapters?.at(-1)?.published))return
+    if(latestLink)refreshLatest()
+    update()
+  }).catch(()=>{})
   addEventListener('pageshow',update)
   addEventListener('storage',update)
   for(const [section,selector] of [['browse','[data-ranking-list] li'],['weekly','[data-weekly-list] .story-card'],['discover','[data-human-feed] .story-card']]){

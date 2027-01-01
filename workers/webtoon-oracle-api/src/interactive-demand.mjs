@@ -1,4 +1,4 @@
-import {randomUUID} from 'node:crypto'
+import {createHash,randomUUID} from 'node:crypto'
 
 function check(ok,message,status=409){
   if(!ok)throw Object.assign(new Error(message),{status})
@@ -58,12 +58,99 @@ export function checkPart(part,n){
   check(JSON.stringify(part).length<100000,'part_too_large',400)
 }
 
-export function demandService({withConnection,withTransaction,clob=x=>x,paused=()=>false}){
+function publicPart(part){
+  const {title,time,clueFrom,opening,previous,turn,clue,bridge,decision}=part
+  const routes=Object.fromEntries(Object.entries(part.routes).map(([key,{label,title,text}])=>[key,{label,title,text}]))
+  return {title,time,clueFrom,opening,previous,turn,clue,bridge,decision,routes}
+}
+function chapterSummary(part,n){
+  return {title:part.title.slice((n+'화. ').length).trim(),param:'e'+n,
+    choices:Object.fromEntries(Object.entries(part.routes).map(([k,r])=>[k,r.label]))}
+}
+async function parseManuscript(value){
+  return JSON.parse(typeof value==='string'?value:await value.getData())
+}
+async function readParts(c,k){
+  const result=await c.execute('select manuscript from sh_story_parts where '+condition+' order by episode_no',k)
+  const parts=[]
+  for(const {MANUSCRIPT:value} of result.rows)parts.push(await parseManuscript(value))
+  return parts
+}
+function reviewKey(k,parts){
+  return createHash('sha256').update(JSON.stringify([k.id,k.base,parts])).digest('hex')
+}
+
+export function demandService({withConnection,withTransaction,clob=x=>x,paused=()=>false,catalog=[]}){
+  // Published batches cannot be edited. Cache their short titles, never private manuscripts.
+  const publishedTitles=new Map()
+  async function extensions(c,id){
+    const {rows}=await c.execute("select story_id,released from sh_story_rounds where phase='published'"+
+      (id?' and story_id=:id':'')+' order by story_id,released',id?{id}:{})
+    const batches=[]
+    for(const {STORY_ID:storyId,RELEASED:base} of rows){
+      const key=storyId+':'+base
+      if(!publishedTitles.has(key)){
+        const parts=await readParts(c,{id:storyId,base})
+        check(parts.length===5,'incomplete_publication')
+        publishedTitles.set(key,parts.map((p,i)=>chapterSummary(p,base+i+1)))
+      }
+      batches.push({storyId,base,chapters:publishedTitles.get(key)})
+    }
+    return batches
+  }
+  async function verifyBatch(c,k,expected){
+    const parts=await readParts(c,k)
+    check(parts.length===5,'incomplete_batch')
+    check(expected&&expected===reviewKey(k,parts),'review_changed')
+    const item=catalog.find(b=>b.storyId===k.id&&b.requests)
+    check(item&&item.chapters.length===item.episodeCount,'catalog_mismatch')
+    const chapters=[...item.chapters]
+    for(const batch of await extensions(c,k.id)){
+      if(batch.base<item.episodeCount)continue
+      check(batch.base===chapters.length,'catalog_mismatch')
+      chapters.push(...batch.chapters)
+    }
+    check(chapters.length===k.base,'catalog_mismatch')
+    for(const part of parts){
+      const n=chapters.length+1
+      const matches=(map,no)=>{
+        const choices=chapters[no-1]?.choices
+        return choices&&Object.keys(map).every(key=>Object.hasOwn(choices,key))
+      }
+      try{
+        checkPart(part,n)
+        check(part.clueFrom===n-3&&matches(part.previous,n-1)&&matches(part.clue,n-3),'broken_chapter_links')
+      }catch(error){
+        error.details=[{episode:n}]
+        throw error
+      }
+      chapters.push(chapterSummary(part,n))
+    }
+  }
   async function running(c){
     const runtime=(await c.execute('select paused from storyheaven_serial_runtime where id = 1 for update')).rows[0]
     check(!paused()&&runtime?.PAUSED==='N','serial_system_paused')
   }
   return {
+    publications:()=>withConnection(c=>extensions(c)),
+    publishedEpisode:(id,num)=>withConnection(async c=>{
+      check(/^[a-z][a-z0-9-]{0,63}$/.test(id)&&Number.isSafeInteger(num)&&num>0&&num<=999999,'unknown_episode',404)
+      const result=await c.execute("select p.manuscript from sh_story_parts p join sh_story_rounds r "+
+        "on p.story_id=r.story_id and p.released=r.released where p.story_id=:id and p.episode_no=:num and r.phase='published'",{id,num})
+      check(result.rows.length===1,'unknown_episode',404)
+      return publicPart(await parseManuscript(result.rows[0].MANUSCRIPT))
+    }),
+    review:(id,released)=>withConnection(async c=>{
+      const k=roundKey(id,released)
+      const parts=await readParts(c,k)
+      return {parts,reviewKey:reviewKey(k,parts)}
+    }),
+    previousBatch:(id,released)=>withConnection(async c=>{
+      const k=roundKey(id,released-5)
+      const list=await extensions(c,id)
+      if(!list.some(b=>b.base===k.base))return null
+      return {list,parts:await readParts(c,k)}
+    }),
     interrupt:()=>withTransaction(async c=>{
       // Invalidate even a very brief global pause between two heartbeats.
       await c.execute("select paused from storyheaven_serial_runtime where id = 1 for update")
@@ -107,13 +194,14 @@ export function demandService({withConnection,withTransaction,clob=x=>x,paused=(
       }
       return decide(c,k,member)
     }),
-    manage:(id,{released,action,target,from})=>withTransaction(async c=>{
+    manage:(id,{released,action,target,from,reviewKey:expected})=>withTransaction(async c=>{
       const k=roundKey(id,released)
       if(action==='register'){
         check(!(await c.execute('select released from sh_story_rounds where story_id=:id',{id})).rows.length,'already_registered')
         await c.execute("insert into sh_story_rounds(story_id,released,goal,phase) values(:id,:base,:target,'open')",{...k,target:goal(target??Math.min(20,released))})
         return read(c,k)
       }
+      if(action==='published')await running(c)
       const {PHASE:phase}=await lock(c,k)
       if(action==='goal'&&phase==='open'){
         await c.execute('update sh_story_rounds set goal=:target where '+condition,{...k,target:goal(target)})
@@ -129,7 +217,7 @@ export function demandService({withConnection,withTransaction,clob=x=>x,paused=(
         await c.execute('delete'+selection,params)
         await setPhase(c,k,'queued')
       }else if(action==='published'&&phase==='review'){
-        check((await read(c,k)).parts===5,'incomplete_batch')
+        await verifyBatch(c,k,expected)
         await setPhase(c,k,'published')
         const next=roundKey(id,released+5)
         await c.execute("insert into sh_story_rounds(story_id,released,goal,phase) values(:id,:base,:target,'open')",{...next,target:goal(target??Math.min(20,next.base))})
@@ -137,13 +225,7 @@ export function demandService({withConnection,withTransaction,clob=x=>x,paused=(
       }else check(false,'invalid_transition')
       return decide(c,k,null)
     }),
-    drafts:(id,released)=>withConnection(async c=>{
-      const k=roundKey(id,released)
-      const result=await c.execute('select manuscript from sh_story_parts where '+condition+' order by episode_no',k)
-      const parts=[]
-      for(const {MANUSCRIPT:value} of result.rows)parts.push(JSON.parse(typeof value==='string'?value:await value.getData()))
-      return parts
-    }),
+    drafts:(id,released)=>withConnection(c=>readParts(c,roundKey(id,released))),
     claim:()=>withTransaction(async c=>{
       await running(c)
       const now=Date.now()

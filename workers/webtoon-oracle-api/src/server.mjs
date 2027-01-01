@@ -215,8 +215,12 @@ const storyHeavenSerialService = createStoryHeavenSerialService({
   maxAttempts: config.storyHeavenSerialMaxAttempts
 });
 let storyHeavenSerialEmergencyPaused = (await storyHeavenSerialService.getSystemState()).paused;
+const interactiveCatalog = await readFile(new URL("../play/catalog.json",import.meta.url),"utf8")
+  .catch(()=>readFile(new URL("../../../storyheaven/play/catalog.json",import.meta.url),"utf8"))
+  .then(JSON.parse).catch(()=>{ console.warn("[storyheaven] interactive publication catalog unavailable");return []; });
 const demand = demandService({
   withConnection, withTransaction,
+  catalog:interactiveCatalog,
   clob: val => ({val,type:oracledb.CLOB}),
   paused: () => storyHeavenSerialEmergencyPaused || !config.storyHeavenSerialEngineEnabled
 });
@@ -371,6 +375,10 @@ app.get("/api/storyheaven/operator/interactive/status",requireUser,requireAdminA
   })));
 app.get("/api/storyheaven/interactive", optionalUser,
   respondDemand(req=>demand.list(req.user?.id)));
+app.get("/api/storyheaven/interactive/publications",
+  respondDemand(()=>demand.publications()));
+app.get("/api/storyheaven/interactive/:id/episodes/:num",
+  respondDemand(req=>demand.publishedEpisode(req.params.id,Number(req.params.num))));
 app.post("/api/storyheaven/interactive/:id", requireUser, requireJsonBody,
   respondDemand(req=>demand.request(req.params.id,req.user.id,req.body)));
 app.post("/api/storyheaven/interactive/:id/read", requireUser, requireJsonBody,
@@ -382,7 +390,8 @@ app.get("/api/storyheaven/operator/interactive",requireUser,requireAdminAccount,
 app.post("/api/storyheaven/operator/interactive/:id",requireUser,requireAdminAccount,adminRateLimiter,requireJsonBody,
   respondDemand(req=>demand.manage(req.params.id,req.body)));
 app.get("/api/storyheaven/operator/interactive/:id/:base",requireUser,requireAdminAccount,adminRateLimiter,
-  respondDemand(req=>demand.drafts(req.params.id,Number(req.params.base))));
+  respondDemand(req=>req.query.review==="1" ? demand.review(req.params.id,Number(req.params.base)) :
+    demand.drafts(req.params.id,Number(req.params.base))));
 app.post("/api/storyheaven/worker/interactive/claim",requireWorker,requireJsonBody,
   respondDemand(async req=>{
     interactivePoll={
@@ -393,7 +402,8 @@ app.post("/api/storyheaven/worker/interactive/claim",requireWorker,requireJsonBo
     if(interactivePoll.issue || storyHeavenSerialEmergencyPaused || !config.storyHeavenSerialEngineEnabled)
       return {job:null,parts:[]};
     const job=await demand.claim();
-    return {job,parts:job?await demand.drafts(job.id,job.released):[]};
+    const previous=job&&job.released>5 ? await demand.previousBatch(job.id,job.released) : null;
+    return {job,previous,parts:job?await demand.drafts(job.id,job.released):[]};
   }));
 app.post("/api/storyheaven/worker/interactive/finish",requireWorker,requireJsonBody,
   respondDemand(req=>demand.finish(req.body)));

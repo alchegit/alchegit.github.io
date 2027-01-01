@@ -64,7 +64,7 @@ select.onchange=refresh
 document.querySelector('#reset').onclick=async()=>{await api('reset');refresh()}
 refresh()
 </script></body></html>`
-const files={'/case.css':'case.css','/demand.mjs':'demand.mjs','/storyheaven/play/catalog.json':'catalog.json'}
+const files={'/case.css':'case.css','/publications.mjs':'publications.mjs','/demand.mjs':'demand.mjs','/storyheaven/play/catalog.json':'catalog.json'}
 http.createServer(async(req,res)=>{
   res.setHeader('Cache-Control','no-store')
   if(req.headers.host!==host)return res.writeHead(403).end()
@@ -92,7 +92,8 @@ http.createServer(async(req,res)=>{
       trial.db.exec('delete from sh_story_requests;delete from sh_story_rounds')
       await register()
       data={ok:true}
-    }else if(path.endsWith('/metrics'))data=[]
+    }else if(path.endsWith('/publications'))data=await service.publications()
+    else if(path.endsWith('/metrics'))data=[]
     else if(!body)data=await service.list(member,admin)
     else if(path.endsWith('/read'))data={ok:true}
     else if(catalog.some(b=>b.storyId===id))data=admin?await service.manage(id,body):await service.request(id,member,body)
