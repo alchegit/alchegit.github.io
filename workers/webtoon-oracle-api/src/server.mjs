@@ -396,6 +396,8 @@ app.post("/api/storyheaven/interactive/:id/read", requireUser, requireJsonBody,
   respondDemand(req=>demand.record(req.params.id,req.user.id,req.body)));
 app.get("/api/storyheaven/operator/interactive/:id/:base/metrics",requireUser,requireAdminAccount,adminRateLimiter,
   respondDemand(req=>demand.metrics(req.params.id,Number(req.params.base))));
+app.get("/api/storyheaven/operator/interactive/:id/:base/choices/:version",requireUser,requireAdminAccount,adminRateLimiter,
+  respondDemand(req=>choiceStats.report(req.params.id,Number(req.params.version),Number(req.params.base))));
 app.get("/api/storyheaven/operator/interactive",requireUser,requireAdminAccount,adminRateLimiter,
   respondDemand(()=>demand.list(null,true)));
 app.post("/api/storyheaven/operator/interactive/:id",requireUser,requireAdminAccount,adminRateLimiter,requireJsonBody,

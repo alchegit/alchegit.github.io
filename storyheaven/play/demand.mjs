@@ -100,34 +100,43 @@ export async function showRequest(root,entry){
 // Keep ordinary reading independent of analytics; only opt-in member events leave the device.
 export function recordReading(entry,episode,completed,replayed,last){
   if(localStorage.getItem('storyheaven:reading-stats')!=='yes')return
-  const started=Date.now()
-  let seconds=0,visibleAt=document.hidden?null:started,finished=false
+  let seconds=0,visibleAt=null,started=false,stopped=false
   function tally(){
-    if(visibleAt)seconds+=Math.max(0,Date.now()-visibleAt)
+    if(visibleAt!==null)seconds+=Math.max(0,Date.now()-visibleAt)
     visibleAt=document.hidden?null:Date.now()
   }
   async function report(event){
-    tally()
+    const elapsed=event==='finish'?Math.min(14400,Math.floor(seconds/1000)):0
     await initAuth()
     const common=window.StoryHeavenCommon
     if(common?.state.session&&localStorage.getItem('storyheaven:reading-stats')==='yes')
-      await common.api(url+'/'+entry.storyId+'/read',{method:'POST',timeoutMs:6000,body:{episode,event,seconds:Math.min(14400,Math.floor(seconds/1000))}})
+      await common.api(url+'/'+entry.storyId+'/read',{method:'POST',timeoutMs:6000,body:{episode,event,seconds:elapsed}})
   }
-  const observer=new IntersectionObserver(entries=>{
+  function check(){
+    if(stopped)return
     if(!last.isConnected){cleanup();return}
-    if(entries.some(e=>e.isIntersecting)&&completed&&!finished){
-      finished=true
+    tally()
+    if(document.hidden)return
+    if(!started){
+      started=true
+      report(replayed?'replay':'start').catch(()=>{})
+    }
+    if(!completed)return
+    const bounds=last.getBoundingClientRect()
+    if(bounds.top<=innerHeight&&bounds.bottom>=0){
       report('finish').catch(()=>{})
       cleanup()
     }
-  })
-  function cleanup(){
-    observer.disconnect()
-    document.removeEventListener('visibilitychange',tally)
   }
-  document.addEventListener('visibilitychange',tally)
-  observer.observe(last)
-  report(replayed?'replay':'start').catch(()=>{})
+  const observer=completed?new IntersectionObserver(check):null
+  function cleanup(){
+    stopped=true
+    observer?.disconnect()
+    document.removeEventListener('visibilitychange',check)
+  }
+  document.addEventListener('visibilitychange',check)
+  observer?.observe(last)
+  check()
   return cleanup
 }
 
@@ -321,19 +330,20 @@ export async function showOperator(root,api){
           }catch{content.textContent='원고를 읽지 못했습니다. 닫았다가 다시 열어 주세요.'}
         }
       }
-      action(row,'독서 통계',async e=>{
-        const button=e.target
-        button.disabled=true
-        try{
-          const data=await api(endpoint+'/'+r.id+'/'+r.released+'/metrics',{timeoutMs:8000})
-          const details=add(row,'div','통계에 동의한 회원 기준 · 끝 도달 / 열람 · 재독 · 평균 화면 표시 시간')
-          if(!data.length)add(details,'p','아직 집계된 기록이 없습니다.')
-          for(const d of data){
-            const ratio=(n,m)=>m?Math.round(100*n/m)+'%':'자료 없음'
-            add(details,'p',(d.EPISODE?d.EPISODE+'화':'프롤로그')+' · '+d.FINISHED+' / '+d.READERS+'명 ('+ratio(d.FINISHED,d.READERS)+') · 재독 '+d.REPLAYS+'명 · '+(d.SECONDS?d.SECONDS+'초':'시간 자료 없음')+(d.EPISODE===r.released?' · 끝 도달 후 요청 비율 '+ratio(d.SUPPORTERS,d.FINISHED):''))
-          }
-        }catch{button.disabled=false;button.textContent='통계 다시 확인'}
-      })
+      if(item){
+        const response=add(row,'details','')
+        response.className='reader-response'
+        add(response,'summary','독자 반응 · 프롤로그~'+r.released+'화')
+        const content=add(response,'div','')
+        response.ontoggle=async()=>{
+          if(!response.open)return
+          content.textContent='독자 반응 확인 중…'
+          try{
+            const {showResponse}=await import('./reader-response.mjs')
+            if(response.open&&content.isConnected)showResponse(content,item,r,api)
+          }catch{content.textContent='독자 반응을 열지 못했습니다. 접었다가 다시 펼쳐 주세요.'}
+        }
+      }
       if(r.reason)add(row,'p',r.reason)
       if(r.phase==='published'||r.phase==='ended')continue
       const send=async(action,target,from)=>{

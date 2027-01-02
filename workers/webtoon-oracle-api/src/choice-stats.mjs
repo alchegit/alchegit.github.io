@@ -45,6 +45,8 @@ function percentages(counts,total){
 }
 
 export function choiceStatsService({books,publishedEpisode,withConnection,withTransaction,secret}){
+  // Published chapters are immutable. Keep only IDs, not the full published manuscripts.
+  const published=new Map()
   async function resolve({id,version,episode,fork,size}){
     const item=books.get(id+':'+version)
     requireValid(item&&validId(id)&&validId(fork)&&Number.isSafeInteger(version)&&
@@ -53,23 +55,57 @@ export function choiceStatsService({books,publishedEpisode,withConnection,withTr
     if(episode===0)ids=item.nodes.get(fork)
     else{
       requireValid(item.serial&&fork==='bus')
-      const options=item.episodes[episode-1]??episodeOptions(await publishedEpisode(id,episode))
+      const key=id+':'+version+':'+episode
+      let options=item.episodes[episode-1]??published.get(key)
+      if(!options){
+        options=episodeOptions(await publishedEpisode(id,episode))
+        published.set(key,options)
+      }
       ids=options.special&&size===options.ids.length+1?[...options.ids,'take_hidden']:options.ids
     }
     requireValid(ids?.length===size)
     return {ids,binds:{id,edition:version,ep:episode,fork,amount:size}}
   }
-  async function aggregate(c,{ids,binds}){
-    const {rows}=await c.execute(
-      'select choice_id,count(*) as votes from sh_choice_votes where story_id=:id and edition_no=:edition '+
-      'and episode_no=:ep and fork_id=:fork and option_count=:amount group by choice_id',binds)
+  function distribution(ids,rows,operator=false){
     const counts=ids.map(id=>Number(rows.find(r=>r.CHOICE_ID===id)?.VOTES||0))
     const total=counts.reduce((sum,n)=>sum+n,0)
     if(total<minimum)return {ready:false,minimum}
     const rates=percentages(counts,total)
-    return {ready:true,total,percentages:Object.fromEntries(ids.map((id,i)=>[id,rates[i]]))}
+    const result={ready:true,total,percentages:Object.fromEntries(ids.map((id,i)=>[id,rates[i]]))}
+    if(operator)result.counts=Object.fromEntries(ids.map((id,i)=>[id,counts[i]]))
+    return result
+  }
+  async function aggregate(c,{ids,binds}){
+    const {rows}=await c.execute(
+      'select choice_id,count(*) as votes from sh_choice_votes where story_id=:id and edition_no=:edition '+
+      'and episode_no=:ep and fork_id=:fork and option_count=:amount group by choice_id',binds)
+    return distribution(ids,rows)
   }
   return {
+    async report(id,version,released){
+      requireValid(validId(id)&&Number.isSafeInteger(version)&&books.get(id+':'+version)?.serial)
+      requireValid(Number.isSafeInteger(released)&&released>=5&&released<=999990&&released%5===0,'invalid_round',400)
+      const {rows}=await withConnection(c=>c.execute(
+        'select episode_no,fork_id,option_count,choice_id,count(*) as votes from sh_choice_votes '+
+        'where story_id=:id and edition_no=:edition and episode_no<=:base '+
+        'and exists (select 1 from sh_story_rounds where story_id=:id and released=:base) '+
+        'group by episode_no,fork_id,option_count,choice_id order by episode_no,fork_id,option_count',
+        {id,edition:version,base:released}))
+      const groups=new Map()
+      for(const row of rows){
+        const key=row.EPISODE_NO+':'+row.FORK_ID+':'+row.OPTION_COUNT
+        if(!groups.has(key))groups.set(key,[])
+        groups.get(key).push(row)
+      }
+      const results=[]
+      for(const votes of groups.values()){
+        const {EPISODE_NO:episode,FORK_ID:fork,OPTION_COUNT:size}=votes[0]
+        const {ids}=await resolve({id,version,episode,fork,size})
+        const data=distribution(ids,votes,true)
+        if(data.ready)results.push({episode,fork,size,...data})
+      }
+      return {minimum,groups:results}
+    },
     async summary(point){
       const fork=await resolve(point)
       return withConnection(c=>aggregate(c,fork))

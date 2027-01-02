@@ -715,7 +715,7 @@ async function start(){
         endObserver.observe(last)
       }
     }
-    if(entry.requests&&!compare){
+    if(entry.requests&&!compare&&readingConsent()){
       import('./demand.mjs').then(({recordReading})=>{
         if(last.isConnected)stopReading=recordReading(entry,episode,s.completed,Boolean(s.parentRunId),last)
       }).catch(()=>{})
@@ -810,5 +810,8 @@ async function start(){
     button('새로 시작',()=>commit(store.create(),'story_start'))
   }else if(store.resumed){render();await restore()}
   else await commit(state,'story_start',{source:document.referrer.startsWith(location.origin+'/')?'shelf':'direct'})
+}
+function readingConsent(){
+  try{return localStorage.getItem('storyheaven:reading-stats')==='yes'}catch{return false}
 }
 start().catch(()=>{body.textContent='이 판을 열 수 없습니다. 서재에서 이용 가능한 사건을 확인해주세요.';put(actions,'a','서재로').href='../'})

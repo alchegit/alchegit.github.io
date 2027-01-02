@@ -68,7 +68,7 @@ select.onchange=refresh
 document.querySelector('#reset').onclick=async()=>{await api('reset');refresh()}
 refresh()
 </script></body></html>`
-const files={'/case.css':'case.css','/publications.mjs':'publications.mjs','/demand.mjs':'demand.mjs','/storage.mjs':'storage.mjs','/engine.mjs':'engine.mjs','/branches.mjs':'branches.mjs','/storyheaven/play/catalog.json':'catalog.json'}
+const files={'/case.css':'case.css','/publications.mjs':'publications.mjs','/demand.mjs':'demand.mjs','/reader-response.mjs':'reader-response.mjs','/storage.mjs':'storage.mjs','/engine.mjs':'engine.mjs','/branches.mjs':'branches.mjs','/storyheaven/play/catalog.json':'catalog.json'}
 http.createServer(async(req,res)=>{
   res.setHeader('Cache-Control','no-store')
   if(req.headers.host!==host)return res.writeHead(403).end()
@@ -96,12 +96,15 @@ http.createServer(async(req,res)=>{
       trial.db.exec('delete from sh_story_requests;delete from sh_story_rounds;delete from sh_choice_votes')
       await register()
       data={ok:true}
+    }else if(admin&&path.includes('/choices/')){
+      const [book,base,,version]=path.split('/').slice(-4)
+      data=await stats.report(book,Number(version),Number(base))
     }else if(path.includes('/choices/')){
       const [id,,version,episode,fork,size]=path.split('/').slice(-6)
       const point={id,version:Number(version),episode:Number(episode),fork,size:Number(size)}
       data=body?await stats.record(point,member,body):await stats.summary(point)
     }else if(path.endsWith('/publications'))data=await service.publications()
-    else if(path.endsWith('/metrics'))data=[]
+    else if(path.endsWith('/metrics'))data=await service.metrics(path.split('/').at(-3),Number(path.split('/').at(-2)))
     else if(!body)data=await service.list(member,admin)
     else if(path.endsWith('/read'))data={ok:true}
     else if(catalog.some(b=>b.storyId===id))data=admin?await service.manage(id,body):await service.request(id,member,body)
